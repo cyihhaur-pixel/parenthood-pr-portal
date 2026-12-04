@@ -278,6 +278,39 @@ LOG_COLUMNS = [
     "Excel_Form_File",
 ]
 
+TEXT_LOG_COLS = [
+    "Submitted_Date",
+    "Status",
+    "Scan_Engine",
+    "Email_Status",
+    "Validation_Flags",
+    "Soft_Notes",
+    "Filename",
+    "Source_File_Path",
+    "Doc_Type",
+    "Doc_Date",
+    "Paying_Company",
+    "Outlet",
+    "Payee_Supplier",
+    "Doc_No",
+    "Priority",
+    "Requested_Payment_Date",
+    "Requested_By",
+    "Approved_By",
+    "Remarks",
+    "Line_Items_Summary",
+    "Excel_Form_File",
+]
+
+NUMERIC_LOG_COLS = [
+    "Subtotal_RM",
+    "Discount_RM",
+    "Tax_RM",
+    "Full_Doc_Total_RM",
+    "Payment_Pct",
+    "Amount_RM",
+]
+
 ITEM_HISTORY_COLS = [
     "Record_ID",
     "Submitted_Date",
@@ -296,6 +329,25 @@ def _clean_cell_str(val) -> str:
         return ""
     s = str(val).strip()
     return "" if s.lower() in ("nan", "none", "nat") else s
+
+
+def normalize_log_dtypes(df_sub: pd.DataFrame) -> pd.DataFrame:
+    df_out = df_sub.copy()
+    for col in LOG_COLUMNS:
+        if col not in df_out.columns:
+            if col in NUMERIC_LOG_COLS:
+                df_out[col] = 0.0
+            elif col == "Record_ID":
+                df_out[col] = 0
+            else:
+                df_out[col] = ""
+    for col in TEXT_LOG_COLS:
+        df_out[col] = df_out[col].apply(_clean_cell_str).astype(object)
+    for col in NUMERIC_LOG_COLS:
+        df_out[col] = pd.to_numeric(df_out[col], errors="coerce").fillna(0.0).astype(float)
+    if "Record_ID" in df_out.columns:
+        df_out["Record_ID"] = pd.to_numeric(df_out["Record_ID"], errors="coerce").fillna(0).astype(int)
+    return df_out
 
 
 def load_email_routing() -> dict:
@@ -322,18 +374,19 @@ def save_email_routing(routing_dict: dict):
 
 
 def save_copy_to_cpanel_sent_folder(
-    imap_host: str, smtp_user: str, smtp_pass: str, raw_msg_bytes: bytes
+    imap_host: str, smtp_user: str, smtp_pass: str, raw_msg_bytes: bytes, is_urgent: bool = False
 ) -> bool:
     """Appends the outgoing email into your cPanel Webmail Sent folder via IMAP SSL (Port 993)."""
     try:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
+        flags = "\\Seen \\Flagged" if is_urgent else "\\Seen"
         with imaplib.IMAP4_SSL(imap_host.strip(), 993, ssl_context=ctx, timeout=15) as imap:
             imap.login(smtp_user.strip(), smtp_pass)
             for folder_name in ["INBOX.Sent", "Sent", "Sent Items", "Sent Messages"]:
                 typ, _ = imap.append(
-                    folder_name, "\\Seen", imaplib.Time2Internaldate(time.time()), raw_msg_bytes
+                    folder_name, flags, imaplib.Time2Internaldate(time.time()), raw_msg_bytes
                 )
                 if typ == "OK":
                     return True
@@ -448,7 +501,7 @@ def send_batch_prs_via_cpanel_smtp(
                 str(r.get("Priority", "")).strip().lower() == "urgent"
                 for r in comp_rows
             )
-            urgent_prefix = "[URGENT] " if has_urgent else ""
+            urgent_prefix = "[URGENT - IMPORTANT] " if has_urgent else ""
 
             msg = EmailMessage()
             if len(comp_rows) == 1:
@@ -472,8 +525,10 @@ def send_batch_prs_via_cpanel_smtp(
             )
             msg["Disposition-Notification-To"] = sender_addr
             if has_urgent:
-                msg["X-Priority"] = "1"
+                msg["X-Priority"] = "1 (Highest)"
+                msg["X-MSMail-Priority"] = "High"
                 msg["Importance"] = "High"
+                msg["Priority"] = "urgent"
 
             plain_blocks = []
             html_blocks = []
@@ -492,7 +547,7 @@ def send_batch_prs_via_cpanel_smtp(
                 )
 
                 prio_plain = (
-                    f"URGENT (Target Payment Date: {pay_dt_str})"
+                    f"URGENT / IMPORTANT (Target Payment Date: {pay_dt_str})"
                     if is_urgent_item
                     else f"{prio_str} (Target Payment Date: {pay_dt_str})"
                 )
@@ -511,7 +566,7 @@ def send_batch_prs_via_cpanel_smtp(
                 )
 
                 cycle_html = (
-                    f'<span style="color:#D32F2F; font-weight:bold;">URGENT (Target Payment Date: {html.escape(pay_dt_str)})</span>'
+                    f'<span style="color:#D32F2F; font-weight:bold;">URGENT &bull; IMPORTANT (Target Payment Date: {html.escape(pay_dt_str)})</span>'
                     if is_urgent_item
                     else f"{html.escape(prio_str)} (Target Payment Date: {html.escape(pay_dt_str)})"
                 )
@@ -537,7 +592,11 @@ def send_batch_prs_via_cpanel_smtp(
                     f'</div>'
                 )
 
-            urgent_plain_banner = "*** URGENT PAYMENT REQUEST INCLUDED ***\n\n" if has_urgent else ""
+            urgent_plain_banner = (
+                "*** IMPORTANT & URGENT PAYMENT REQUEST INCLUDED ***\n\n"
+                if has_urgent
+                else ""
+            )
             plain_body = (
                 f"Dear Accounts Team,\n\n"
                 f"{urgent_plain_banner}"
@@ -560,7 +619,7 @@ def send_batch_prs_via_cpanel_smtp(
             urgent_html_banner = (
                 '<div style="background:#FFEBEE; border-left:4px solid #D32F2F; color:#B71C1C; '
                 'padding:10px 14px; margin-bottom:14px; font-weight:bold;">'
-                'URGENT PAYMENT REQUEST — Priority processing requested.'
+                'IMPORTANT &amp; URGENT PAYMENT REQUEST — High priority processing requested.'
                 '</div>'
                 if has_urgent
                 else ""
@@ -626,10 +685,11 @@ def send_batch_prs_via_cpanel_smtp(
                 saved_imap = False
                 if save_to_sent_folder:
                     saved_imap = save_copy_to_cpanel_sent_folder(
-                        smtp_host, sender_addr, smtp_pass, bytes(msg)
+                        smtp_host, sender_addr, smtp_pass, bytes(msg), is_urgent=has_urgent
                     )
                 imap_tag = " + Saved to Webmail Sent" if saved_imap else ""
-                ok_msg = f"Sent at {sent_timestamp} to {', '.join(to_list)}{imap_tag}"
+                imp_tag = " [IMPORTANT/URGENT]" if has_urgent else ""
+                ok_msg = f"Sent at {sent_timestamp} to {', '.join(to_list)}{imp_tag}{imap_tag}"
                 for r in comp_rows:
                     results[int(r["Record_ID"])] = (True, ok_msg)
             except Exception as send_err:
@@ -933,36 +993,26 @@ def load_excel_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
             pd.read_excel(
                 LOG_EXCEL_FILE,
                 sheet_name="Submissions",
-                dtype={"Doc_No": str, "Doc_Date": str, "Submitted_Date": str},
+                dtype={"Doc_No": str, "Doc_Date": str, "Submitted_Date": str, "Excel_Form_File": str},
             )
             if "Submissions" in xls.sheet_names
             else pd.DataFrame(columns=LOG_COLUMNS)
         )
-        for col in LOG_COLUMNS:
-            if col not in df_sub.columns:
-                if col == "Full_Doc_Total_RM":
-                    df_sub[col] = df_sub.get("Amount_RM", 0.0)
-                elif col == "Payment_Pct":
-                    df_sub[col] = 100.0
-                elif col == "Discount_RM":
-                    df_sub[col] = 0.0
-                elif col == "Scan_Engine":
-                    df_sub[col] = "AI"
-                else:
-                    df_sub[col] = ""
+        df_sub = normalize_log_dtypes(df_sub)
         df_items = (
             pd.read_excel(LOG_EXCEL_FILE, sheet_name="Item_Price_History")
             if "Item_Price_History" in xls.sheet_names
             else pd.DataFrame(columns=ITEM_HISTORY_COLS)
         )
         return df_sub, df_items
-    return pd.DataFrame(columns=LOG_COLUMNS), pd.DataFrame(columns=ITEM_HISTORY_COLS)
+    return normalize_log_dtypes(pd.DataFrame(columns=LOG_COLUMNS)), pd.DataFrame(columns=ITEM_HISTORY_COLS)
 
 
 def save_excel_sheets(df_sub: pd.DataFrame, df_items: pd.DataFrame) -> bool:
     try:
+        df_clean = normalize_log_dtypes(df_sub)
         with pd.ExcelWriter(LOG_EXCEL_FILE, engine="openpyxl", mode="w") as writer:
-            df_sub.to_excel(writer, sheet_name="Submissions", index=False)
+            df_clean.to_excel(writer, sheet_name="Submissions", index=False)
             df_items.to_excel(writer, sheet_name="Item_Price_History", index=False)
         gdrive_upload_file(LOG_EXCEL_FILE)
         return True
@@ -2080,6 +2130,7 @@ def execute_batch_generation_and_email(
     save_webmail_sent: bool,
 ):
     """Commits user edits, generates PR Excel forms safely, dispatches grouped emails, and prompts on any failure."""
+    df_cur = normalize_log_dtypes(df_cur)
     routing_map = load_email_routing()
     new_hist_rows = []
     generated_records = []
@@ -2135,23 +2186,23 @@ def execute_batch_generation_and_email(
             else default_pay_date
         )
 
-        df_cur.at[idx, "Paying_Company"] = ed_comp
-        df_cur.at[idx, "Outlet"] = ed_out
-        df_cur.at[idx, "Payee_Supplier"] = ed_payee
-        df_cur.at[idx, "Doc_No"] = ed_no
-        df_cur.at[idx, "Full_Doc_Total_RM"] = ed_full_total
-        df_cur.at[idx, "Payment_Pct"] = active_pct
-        df_cur.at[idx, "Amount_RM"] = ed_amt
-        df_cur.at[idx, "Doc_Date"] = ed_date
-        df_cur.at[idx, "Priority"] = ed_prio
-        df_cur.at[idx, "Requested_Payment_Date"] = final_pay_date
-        df_cur.at[idx, "Remarks"] = ed_rem
+        df_cur.at[idx, "Paying_Company"] = str(ed_comp)
+        df_cur.at[idx, "Outlet"] = str(ed_out)
+        df_cur.at[idx, "Payee_Supplier"] = str(ed_payee)
+        df_cur.at[idx, "Doc_No"] = str(ed_no)
+        df_cur.at[idx, "Full_Doc_Total_RM"] = float(ed_full_total)
+        df_cur.at[idx, "Payment_Pct"] = float(active_pct)
+        df_cur.at[idx, "Amount_RM"] = float(ed_amt)
+        df_cur.at[idx, "Doc_Date"] = str(ed_date)
+        df_cur.at[idx, "Priority"] = str(ed_prio)
+        df_cur.at[idx, "Requested_Payment_Date"] = str(final_pay_date)
+        df_cur.at[idx, "Remarks"] = str(ed_rem)
 
         try:
             excel_path = generate_pr_excel(df_cur.loc[idx].to_dict())
-            df_cur.at[idx, "Submitted_Date"] = today_str
+            df_cur.at[idx, "Submitted_Date"] = str(today_str)
             df_cur.at[idx, "Status"] = "GENERATED"
-            df_cur.at[idx, "Excel_Form_File"] = excel_path
+            df_cur.at[idx, "Excel_Form_File"] = str(excel_path)
             if is_rej:
                 df_cur.at[idx, "Validation_Flags"] = (
                     f"Verified & batch-approved ({prev_flags})"
@@ -2414,8 +2465,8 @@ with tab_upload:
                 st.session_state["uploaded_doc_bytes"] = {}
 
             for _, fname, fbytes, extracted in scan_results:
-                combined_log = pd.concat(
-                    [df_log, pd.DataFrame(new_sub_rows)], ignore_index=True
+                combined_log = normalize_log_dtypes(
+                    pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
                 )
                 (
                     status,
@@ -2535,8 +2586,8 @@ with tab_upload:
             st.session_state["hide_pending_queue"] = False
 
             if new_sub_rows:
-                df_log_updated = pd.concat(
-                    [df_log, pd.DataFrame(new_sub_rows)], ignore_index=True
+                df_log_updated = normalize_log_dtypes(
+                    pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
                 )
                 save_excel_sheets(df_log_updated, df_items)
 
@@ -2975,7 +3026,7 @@ with tab_log:
                             row_dict["Requested_Payment_Date"] = default_pay_date
                         new_xlsx = generate_pr_excel(row_dict)
                         df_hist.at[t_idx, "Status"] = "GENERATED"
-                        df_hist.at[t_idx, "Excel_Form_File"] = new_xlsx
+                        df_hist.at[t_idx, "Excel_Form_File"] = str(new_xlsx)
                         regen_records.append(df_hist.loc[t_idx].to_dict())
 
                     if send_on_regen and regen_records:
