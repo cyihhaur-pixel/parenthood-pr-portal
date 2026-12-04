@@ -1,0 +1,3195 @@
+import base64
+import html
+import imaplib
+import io
+import json
+import os
+import random
+import re
+import smtplib
+import ssl
+import time
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta
+from difflib import SequenceMatcher
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+from pathlib import Path
+
+import openpyxl
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+import pandas as pd
+import streamlit as st
+from google import genai
+from google.genai import types
+from PIL import Image
+
+try:
+    from google.oauth2 import service_account
+    from googleapiclient.discovery import build
+    from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
+
+    GDRIVE_LIB_AVAILABLE = True
+except ImportError:
+    GDRIVE_LIB_AVAILABLE = False
+
+# ================= CONFIGURATION =================
+TEMPLATE_FILE = "The Parenthood Payment Requisition Form_V5.xlsx"
+SIGNATURE_IMG_FILE = Path("signature.png")
+LOG_EXCEL_FILE = Path("My_Submission_Log.xlsx")
+ROUTING_CONFIG_FILE = Path("Accounts_Email_Routing.json")
+OUTPUT_DIR = Path("Generated_PR_Forms")
+UPLOAD_ARCHIVE_DIR = Path("Uploaded_Invoices")
+OUTPUT_DIR.mkdir(exist_ok=True)
+UPLOAD_ARCHIVE_DIR.mkdir(exist_ok=True)
+MAX_PARALLEL_SCANS = 6
+# =================================================
+
+st.set_page_config(page_title="The Parenthood — Payment Requisition Portal", layout="wide")
+
+
+def get_secret_val(key: str, default: str = "") -> str:
+    try:
+        if key in st.secrets:
+            return str(st.secrets[key])
+    except Exception:
+        pass
+    return os.getenv(key, default)
+
+
+@st.cache_resource
+def get_gdrive_client():
+    """Returns (drive_service, root_folder_id) when configured in st.secrets, else (None, None)."""
+    if not GDRIVE_LIB_AVAILABLE:
+        return None, None
+    try:
+        folder_id = str(st.secrets.get("GDRIVE_FOLDER_ID", "")).strip()
+        if not folder_id or "gdrive_service_account" not in st.secrets:
+            return None, None
+        sa_info = dict(st.secrets["gdrive_service_account"])
+        creds = service_account.Credentials.from_service_account_info(
+            sa_info, scopes=["https://www.googleapis.com/auth/drive"]
+        )
+        service = build("drive", "v3", credentials=creds, cache_discovery=False)
+        return service, folder_id
+    except Exception:
+        return None, None
+
+
+def gdrive_get_or_create_subfolder(service, parent_id: str, subfolder_name: str) -> str:
+    q = (
+        f"'{parent_id}' in parents and name = '{subfolder_name}' "
+        f"and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    )
+    res = service.files().list(q=q, fields="files(id)").execute().get("files", [])
+    if res:
+        return res[0]["id"]
+    meta = {
+        "name": subfolder_name,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": [parent_id],
+    }
+    created = service.files().create(body=meta, fields="id").execute()
+    return created["id"]
+
+
+def gdrive_upload_file(local_path: Path, subfolder: str = ""):
+    service, root_id = get_gdrive_client()
+    if not service or not root_id or not local_path.exists():
+        return
+    try:
+        target_parent = (
+            gdrive_get_or_create_subfolder(service, root_id, subfolder)
+            if subfolder
+            else root_id
+        )
+        q = (
+            f"'{target_parent}' in parents and name = '{local_path.name}' "
+            f"and trashed = false"
+        )
+        existing = service.files().list(q=q, fields="files(id)").execute().get("files", [])
+        media = MediaFileUpload(str(local_path), resumable=False)
+        if existing:
+            service.files().update(fileId=existing[0]["id"], media_body=media).execute()
+        else:
+            meta = {"name": local_path.name, "parents": [target_parent]}
+            service.files().create(body=meta, media_body=media, fields="id").execute()
+    except Exception:
+        pass
+
+
+def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") -> bool:
+    service, root_id = get_gdrive_client()
+    if not service or not root_id:
+        return False
+    try:
+        target_parent = (
+            gdrive_get_or_create_subfolder(service, root_id, subfolder)
+            if subfolder
+            else root_id
+        )
+        q = (
+            f"'{target_parent}' in parents and name = '{filename}' "
+            f"and trashed = false"
+        )
+        files = service.files().list(q=q, fields="files(id)").execute().get("files", [])
+        if not files:
+            return False
+        req = service.files().get_media(fileId=files[0]["id"])
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with io.FileIO(str(dest_path), "wb") as fh:
+            downloader = MediaIoBaseDownload(fh, req)
+            done = False
+            while not done:
+                _, done = downloader.next_chunk()
+        return True
+    except Exception:
+        return False
+
+
+def ensure_local_file_from_drive(local_path_str: str, subfolder: str) -> Path:
+    p = Path(str(local_path_str))
+    if p.exists():
+        return p
+    if p.name:
+        gdrive_download_file(p.name, p, subfolder=subfolder)
+    return p
+
+
+if "gdrive_initial_sync_done" not in st.session_state:
+    st.session_state["gdrive_initial_sync_done"] = True
+    gdrive_download_file(LOG_EXCEL_FILE.name, LOG_EXCEL_FILE)
+    gdrive_download_file(ROUTING_CONFIG_FILE.name, ROUTING_CONFIG_FILE)
+
+
+@st.cache_data
+def load_template_dropdowns(template_path: str):
+    if not Path(template_path).exists():
+        return (
+            [
+                "Parenthood Venture Sdn Bhd",
+                "Parenthood Playground Sdn Bhd",
+                "Parenthood TOP Sdn Bhd",
+                "Parenthood MM Sdn Bhd",
+                "Parenthood My Town Sdn Bhd",
+                "Parenthood SP Sdn Bhd",
+                "Parenthood Aman Sdn Bhd",
+                "Parenthood CT Sdn Bhd",
+                "Parenthood YB Sdn Bhd",
+                "Parenthood KBM Sdn Bhd",
+            ],
+            [
+                "Headquaters",
+                "Sunway Putra",
+                "Sunway Pyramid",
+                "Melawati Mall",
+                "Mytown Shopping Centre",
+                "Central I-City",
+                "Lotus's Sg. Petani",
+                "Aman Central",
+                "Imago, Kota Kinabalu",
+                "Boulevard, Kuching",
+                "Boulevard, Bintulu",
+                "Bintang Megamall, Miri",
+                "Toppen Shopping Centre",
+                "The Hills, Kuching",
+            ],
+            ["1st of the month", "7th of the month", "15th of the month", "Urgent"],
+        )
+    wb = openpyxl.load_workbook(template_path, data_only=True)
+    ws = wb["Master Data"]
+    companies = [
+        str(ws.cell(r, 1).value).strip()
+        for r in range(4, 101)
+        if ws.cell(r, 1).value
+    ]
+    outlets = [
+        str(ws.cell(r, 4).value).strip()
+        for r in range(4, 101)
+        if ws.cell(r, 4).value
+    ]
+    priorities = ["1st of the month", "7th of the month", "15th of the month", "Urgent"]
+    return companies, outlets, priorities
+
+
+VALID_COMPANIES, VALID_OUTLETS, VALID_PRIORITIES = load_template_dropdowns(TEMPLATE_FILE)
+
+COMPANY_ALLOWED_OUTLET_TOKENS = {
+    "VENTURE": ["Headquaters"],
+    "CT": ["Central I-City"],
+    "MM": ["Melawati Mall"],
+    "PLAYGROUND": ["Sunway Pyramid", "Sunway Putra"],
+    "MY TOWN": ["Mytown Shopping Centre"],
+    "KBM": [
+        "Boulevard, Kuching",
+        "Bintang Megamall, Miri",
+        "Boulevard, Bintulu",
+        "The Hills, Kuching",
+    ],
+    "AMAN": ["Aman Central"],
+    "SP": ["Lotus's Sg. Petani"],
+    "YB": ["Imago, Kota Kinabalu"],
+    "TOP": ["Toppen Shopping Centre"],
+}
+
+VALID_FINAL_INVOICE_TYPES = {"invoice", "tax invoice", "e-invoice", "einvoice"}
+
+PAYMENT_PERCENT_OPTIONS = [
+    "100% (Full Payment)",
+    "50% (Deposit / 1st Tranche)",
+    "40% (Progress Payment)",
+    "30% (Deposit)",
+    "20% (Balance Payment)",
+    "10% (Retention / Final)",
+    "Custom %",
+]
+
+LOG_COLUMNS = [
+    "Record_ID",
+    "Submitted_Date",
+    "Status",
+    "Scan_Engine",
+    "Email_Status",
+    "Validation_Flags",
+    "Soft_Notes",
+    "Filename",
+    "Source_File_Path",
+    "Doc_Type",
+    "Doc_Date",
+    "Paying_Company",
+    "Outlet",
+    "Payee_Supplier",
+    "Doc_No",
+    "Subtotal_RM",
+    "Discount_RM",
+    "Tax_RM",
+    "Full_Doc_Total_RM",
+    "Payment_Pct",
+    "Amount_RM",
+    "Priority",
+    "Requested_Payment_Date",
+    "Requested_By",
+    "Approved_By",
+    "Remarks",
+    "Line_Items_Summary",
+    "Excel_Form_File",
+]
+
+ITEM_HISTORY_COLS = [
+    "Record_ID",
+    "Submitted_Date",
+    "Outlet",
+    "Payee_Supplier",
+    "Item_Description",
+    "Quantity",
+    "Unit",
+    "Unit_Price_RM",
+    "Line_Total_RM",
+]
+
+
+def _clean_cell_str(val) -> str:
+    if val is None:
+        return ""
+    s = str(val).strip()
+    return "" if s.lower() in ("nan", "none", "nat") else s
+
+
+def load_email_routing() -> dict:
+    default_map = {comp: {"to": "", "cc": ""} for comp in VALID_COMPANIES}
+    if not ROUTING_CONFIG_FILE.exists():
+        gdrive_download_file(ROUTING_CONFIG_FILE.name, ROUTING_CONFIG_FILE)
+    if ROUTING_CONFIG_FILE.exists():
+        try:
+            saved = json.loads(ROUTING_CONFIG_FILE.read_text(encoding="utf-8"))
+            for comp in VALID_COMPANIES:
+                if comp in saved and isinstance(saved[comp], dict):
+                    default_map[comp]["to"] = str(saved[comp].get("to", "")).strip()
+                    default_map[comp]["cc"] = str(saved[comp].get("cc", "")).strip()
+        except Exception:
+            pass
+    return default_map
+
+
+def save_email_routing(routing_dict: dict):
+    ROUTING_CONFIG_FILE.write_text(
+        json.dumps(routing_dict, indent=2), encoding="utf-8"
+    )
+    gdrive_upload_file(ROUTING_CONFIG_FILE)
+
+
+def save_copy_to_cpanel_sent_folder(
+    imap_host: str, smtp_user: str, smtp_pass: str, raw_msg_bytes: bytes
+) -> bool:
+    """Appends the outgoing email into your cPanel Webmail Sent folder via IMAP SSL (Port 993)."""
+    try:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        with imaplib.IMAP4_SSL(imap_host.strip(), 993, ssl_context=ctx, timeout=15) as imap:
+            imap.login(smtp_user.strip(), smtp_pass)
+            for folder_name in ["INBOX.Sent", "Sent", "Sent Items", "Sent Messages"]:
+                typ, _ = imap.append(
+                    folder_name, "\\Seen", imaplib.Time2Internaldate(time.time()), raw_msg_bytes
+                )
+                if typ == "OK":
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def open_cpanel_smtp_connection(
+    smtp_host: str, smtp_port: int, smtp_user: str, smtp_pass: str, use_ssl: bool
+):
+    attempts = [(int(smtp_port), use_ssl)]
+    if (587, False) not in attempts:
+        attempts.append((587, False))
+    if (465, True) not in attempts:
+        attempts.append((465, True))
+
+    last_err = ""
+    for port_try, ssl_try in attempts:
+        try:
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            if ssl_try:
+                server = smtplib.SMTP_SSL(
+                    smtp_host.strip(), port_try, context=context, timeout=45
+                )
+                server.ehlo()
+                server.login(smtp_user.strip(), smtp_pass)
+                return server, port_try
+            else:
+                server = smtplib.SMTP(smtp_host.strip(), port_try, timeout=45)
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(smtp_user.strip(), smtp_pass)
+                return server, port_try
+        except Exception as e:
+            last_err = f"Port {port_try}: {type(e).__name__} — {e}"
+            continue
+    raise ConnectionError(last_err)
+
+
+def send_batch_prs_via_cpanel_smtp(
+    smtp_host: str,
+    smtp_port: int,
+    smtp_user: str,
+    smtp_pass: str,
+    use_ssl: bool,
+    records_list: list[dict],
+    routing_map: dict,
+    global_cc: str = "",
+    save_to_sent_folder: bool = True,
+) -> dict[int, tuple[bool, str]]:
+    """
+    Groups records by Paying Company so each Accounts PIC receives ONE consolidated
+    auto-generated email (plain-text + HTML with red Urgent highlighting) with all PR forms
+    (.xlsx) + supporting invoices attached, requests receipt acknowledgement, and logs a
+    copy in cPanel Webmail Sent folder.
+    """
+    results: dict[int, tuple[bool, str]] = {}
+    if not records_list:
+        return results
+
+    if not smtp_host or not smtp_user or not smtp_pass:
+        for r in records_list:
+            results[int(r["Record_ID"])] = (False, "Incomplete cPanel SMTP credentials in sidebar")
+        return results
+
+    grouped_by_company: dict[str, list[dict]] = {}
+    for r in records_list:
+        rid = int(r["Record_ID"])
+        comp = str(r.get("Paying_Company", "")).strip()
+        to_raw = str(routing_map.get(comp, {}).get("to", "")).strip()
+        to_list = [e.strip() for e in to_raw.split(",") if "@" in e]
+        if not to_list:
+            results[rid] = (False, f"No Accounts email configured for '{comp}' (set in Tab 4)")
+            continue
+        grouped_by_company.setdefault(comp, []).append(r)
+
+    if not grouped_by_company:
+        return results
+
+    try:
+        server, active_port = open_cpanel_smtp_connection(
+            smtp_host, smtp_port, smtp_user, smtp_pass, use_ssl
+        )
+    except Exception as conn_err:
+        for comp_rows in grouped_by_company.values():
+            for r in comp_rows:
+                results[int(r["Record_ID"])] = (False, f"SMTP Error: {conn_err}")
+        return results
+
+    sent_timestamp = datetime.now().strftime("%d.%m.%Y %H:%M")
+
+    try:
+        for comp, comp_rows in grouped_by_company.items():
+            route_entry = routing_map.get(comp, {})
+            to_list = [
+                e.strip()
+                for e in str(route_entry.get("to", "")).split(",")
+                if "@" in e
+            ]
+            cc_raw = ", ".join(
+                [c for c in [str(route_entry.get("cc", "")).strip(), global_cc.strip()] if c]
+            )
+            cc_list = [e.strip() for e in cc_raw.split(",") if "@" in e]
+
+            total_batch_amt = sum(float(r.get("Amount_RM") or 0.0) for r in comp_rows)
+            req_by = str(comp_rows[0].get("Requested_By", "Chan Yih Haur"))
+            has_urgent = any(
+                str(r.get("Priority", "")).strip().lower() == "urgent"
+                for r in comp_rows
+            )
+            urgent_prefix = "[URGENT] " if has_urgent else ""
+
+            msg = EmailMessage()
+            if len(comp_rows) == 1:
+                r0 = comp_rows[0]
+                msg["Subject"] = (
+                    f"{urgent_prefix}[AUTO-GENERATED] Payment Requisition - {comp} - {r0.get('Payee_Supplier', '')} ({r0.get('Doc_No', '')}) - RM {total_batch_amt:,.2f}"
+                )
+            else:
+                msg["Subject"] = (
+                    f"{urgent_prefix}[AUTO-GENERATED] Payment Requisitions Batch - {comp} - {len(comp_rows)} Item(s) - Total RM {total_batch_amt:,.2f}"
+                )
+
+            sender_addr = smtp_user.strip()
+            msg["From"] = f"{req_by} <{sender_addr}>" if req_by else sender_addr
+            msg["To"] = ", ".join(to_list)
+            if cc_list:
+                msg["Cc"] = ", ".join(dict.fromkeys(cc_list))
+            msg["Date"] = formatdate(localtime=True)
+            msg["Message-ID"] = make_msgid(
+                domain=sender_addr.split("@")[-1] if "@" in sender_addr else "theparenthood.com.my"
+            )
+            msg["Disposition-Notification-To"] = sender_addr
+            if has_urgent:
+                msg["X-Priority"] = "1"
+                msg["Importance"] = "High"
+
+            plain_blocks = []
+            html_blocks = []
+
+            for idx_no, r in enumerate(comp_rows, start=1):
+                amt = float(r.get("Amount_RM") or 0.0)
+                full_amt = float(r.get("Full_Doc_Total_RM") or amt)
+                pct = float(r.get("Payment_Pct") or 100.0)
+                pct_txt = f" [{pct:.0f}% of RM {full_amt:,.2f}]" if pct < 100.0 else ""
+                prio_str = str(r.get("Priority", "")).strip()
+                pay_dt_str = str(r.get("Requested_Payment_Date", "")).strip()
+                is_urgent_item = prio_str.lower() == "urgent"
+                is_dup_item = (
+                    "duplicate" in str(r.get("Remarks", "")).lower()
+                    or "duplicate" in str(r.get("Validation_Flags", "")).lower()
+                )
+
+                prio_plain = (
+                    f"URGENT (Target Payment Date: {pay_dt_str})"
+                    if is_urgent_item
+                    else f"{prio_str} (Target Payment Date: {pay_dt_str})"
+                )
+                dup_plain = (
+                    "\n   WARNING  : Flagged as possible duplicate — please double check before processing."
+                    if is_dup_item
+                    else ""
+                )
+                plain_blocks.append(
+                    f"{idx_no}. Outlet   : {r.get('Outlet', '')}\n"
+                    f"   Payee    : {r.get('Payee_Supplier', '')}\n"
+                    f"   Doc No.  : {r.get('Doc_No', '')} (Dated: {r.get('Doc_Date', '')})\n"
+                    f"   Amount   : RM {amt:,.2f}{pct_txt}\n"
+                    f"   Cycle    : {prio_plain}\n"
+                    f"   Details  : {r.get('Remarks', '')}{dup_plain}"
+                )
+
+                cycle_html = (
+                    f'<span style="color:#D32F2F; font-weight:bold;">URGENT (Target Payment Date: {html.escape(pay_dt_str)})</span>'
+                    if is_urgent_item
+                    else f"{html.escape(prio_str)} (Target Payment Date: {html.escape(pay_dt_str)})"
+                )
+                dup_html_row = (
+                    '<tr><td style="padding-right:12px; color:#B71C1C; font-weight:bold;">Alert:</td>'
+                    '<td style="color:#B71C1C; font-weight:bold;">Flagged as possible duplicate — please double check before processing.</td></tr>'
+                    if is_dup_item
+                    else ""
+                )
+                card_border = "2px solid #D32F2F" if is_urgent_item else "1px solid #DDDDDD"
+                card_bg = "#FFF8F8" if is_urgent_item else "#FAFAFA"
+
+                html_blocks.append(
+                    f'<div style="border:{card_border}; background:{card_bg}; border-radius:6px; padding:10px 14px; margin-bottom:10px;">'
+                    f'<div style="font-weight:bold; margin-bottom:4px;">{idx_no}. {html.escape(str(r.get("Payee_Supplier", "")))} &mdash; {html.escape(str(r.get("Outlet", "")))}</div>'
+                    f'<table style="border-collapse:collapse; font-size:13px; line-height:1.5;">'
+                    f'<tr><td style="padding-right:12px; color:#555;">Doc No.:</td><td>{html.escape(str(r.get("Doc_No", "")))} (Dated: {html.escape(str(r.get("Doc_Date", "")))})</td></tr>'
+                    f'<tr><td style="padding-right:12px; color:#555;">Amount:</td><td><strong>RM {amt:,.2f}</strong>{html.escape(pct_txt)}</td></tr>'
+                    f'<tr><td style="padding-right:12px; color:#555;">Cycle:</td><td>{cycle_html}</td></tr>'
+                    f'<tr><td style="padding-right:12px; color:#555;">Details:</td><td>{html.escape(str(r.get("Remarks", "")))}</td></tr>'
+                    f'{dup_html_row}'
+                    f'</table>'
+                    f'</div>'
+                )
+
+            urgent_plain_banner = "*** URGENT PAYMENT REQUEST INCLUDED ***\n\n" if has_urgent else ""
+            plain_body = (
+                f"Dear Accounts Team,\n\n"
+                f"{urgent_plain_banner}"
+                f"Note: This email was generated automatically and the PR form was filled automatically based on invoice details (still under testing). "
+                f"Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). "
+                f"If there is any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and kindly acknowledge upon receipt.\n\n"
+                f"Please find attached {len(comp_rows)} Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for {comp} (please note this is a payment requisition submission, **NOT a final payment approval**):\n\n"
+                + "\n\n".join(plain_blocks)
+                + f"\n\n========================================\n"
+                f"Total Requisitions : {len(comp_rows)} item(s)\n"
+                f"Total Payable      : RM {total_batch_amt:,.2f}\n"
+                f"Submitted By       : {req_by}\n"
+                f"Dispatched At      : {sent_timestamp}\n"
+                f"========================================\n\n"
+                f"Best regards,\n"
+                f"{req_by}\n"
+            )
+            msg.set_content(plain_body)
+
+            urgent_html_banner = (
+                '<div style="background:#FFEBEE; border-left:4px solid #D32F2F; color:#B71C1C; '
+                'padding:10px 14px; margin-bottom:14px; font-weight:bold;">'
+                'URGENT PAYMENT REQUEST — Priority processing requested.'
+                '</div>'
+                if has_urgent
+                else ""
+            )
+
+            html_body = f"""\
+<html>
+  <body style="font-family: Calibri, Arial, sans-serif; font-size: 14px; color: #222222; line-height: 1.5;">
+    <p>Dear Accounts Team,</p>
+    {urgent_html_banner}
+    <p style="background:#F4F6F8; border-left:4px solid #455A64; padding:10px 14px; color:#333333;">
+      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on invoice details</strong> (still under testing). Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). If there is any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
+    </p>
+    <p>Please find attached <strong>{len(comp_rows)}</strong> Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for <strong>{html.escape(comp)}</strong> (<em>please note this is a payment requisition submission, <strong>NOT a final payment approval</strong></em>):</p>
+    {''.join(html_blocks)}
+    <table style="border-collapse:collapse; margin-top:14px; border-top:2px solid #222; border-bottom:2px solid #222; width:100%; max-width:520px; font-size:13px;">
+      <tr><td style="padding:5px 8px; color:#555;">Total Requisitions:</td><td style="padding:5px 8px; font-weight:bold;">{len(comp_rows)} item(s)</td></tr>
+      <tr><td style="padding:5px 8px; color:#555;">Total Payable:</td><td style="padding:5px 8px; font-weight:bold;">RM {total_batch_amt:,.2f}</td></tr>
+      <tr><td style="padding:5px 8px; color:#555;">Submitted By:</td><td style="padding:5px 8px;">{html.escape(req_by)}</td></tr>
+      <tr><td style="padding:5px 8px; color:#555;">Dispatched At:</td><td style="padding:5px 8px;">{html.escape(sent_timestamp)}</td></tr>
+    </table>
+    <p style="margin-top:18px;">Best regards,<br><strong>{html.escape(req_by)}</strong></p>
+  </body>
+</html>
+"""
+            msg.add_alternative(html_body, subtype="html")
+
+            for r in comp_rows:
+                pr_path = ensure_local_file_from_drive(
+                    str(r.get("Excel_Form_File", "")), OUTPUT_DIR.name
+                )
+                if pr_path.exists():
+                    msg.add_attachment(
+                        pr_path.read_bytes(),
+                        maintype="application",
+                        subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        filename=pr_path.name,
+                    )
+
+                src_path = ensure_local_file_from_drive(
+                    str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
+                )
+                if src_path.exists():
+                    ext = src_path.suffix.lower()
+                    if ext == ".pdf":
+                        m_type, s_type = "application", "pdf"
+                    elif ext in (".jpg", ".jpeg"):
+                        m_type, s_type = "image", "jpeg"
+                    elif ext == ".png":
+                        m_type, s_type = "image", "png"
+                    else:
+                        m_type, s_type = "application", "octet-stream"
+                    clean_attach_name = str(r.get("Filename") or src_path.name)
+                    msg.add_attachment(
+                        src_path.read_bytes(),
+                        maintype=m_type,
+                        subtype=s_type,
+                        filename=clean_attach_name,
+                    )
+
+            try:
+                server.send_message(msg)
+                saved_imap = False
+                if save_to_sent_folder:
+                    saved_imap = save_copy_to_cpanel_sent_folder(
+                        smtp_host, sender_addr, smtp_pass, bytes(msg)
+                    )
+                imap_tag = " + Saved to Webmail Sent" if saved_imap else ""
+                ok_msg = f"Sent at {sent_timestamp} to {', '.join(to_list)}{imap_tag}"
+                for r in comp_rows:
+                    results[int(r["Record_ID"])] = (True, ok_msg)
+            except Exception as send_err:
+                fail_msg = f"SMTP Send Error: {type(send_err).__name__} — {send_err}"
+                for r in comp_rows:
+                    results[int(r["Record_ID"])] = (False, fail_msg)
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+
+    return results
+
+
+def render_document_viewer(file_bytes: bytes, filename: str, height: int = 560):
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".pdf":
+        try:
+            st.pdf(file_bytes, height=height)
+        except Exception:
+            b64_pdf = base64.b64encode(file_bytes).decode("utf-8")
+            pdf_html = (
+                f'<iframe src="data:application/pdf;base64,{b64_pdf}" '
+                f'width="100%" height="{height}" style="border: 1px solid #444; border-radius: 6px;"></iframe>'
+            )
+            st.markdown(pdf_html, unsafe_allow_html=True)
+    elif suffix in (".jpg", ".jpeg", ".png"):
+        st.image(file_bytes, caption=filename, use_container_width=True)
+    else:
+        st.warning("Preview not available for this file format.")
+
+
+def get_next_payment_cycle(ref_date: datetime | None = None) -> tuple[str, str]:
+    dt = ref_date or datetime.now()
+    if dt.day <= 15:
+        pay_dt = dt.replace(day=15)
+    else:
+        next_month = dt.month + 1 if dt.month < 12 else 1
+        next_year = dt.year if dt.month < 12 else dt.year + 1
+        pay_dt = dt.replace(year=next_year, month=next_month, day=15)
+    return "15th of the month", pay_dt.strftime("%d.%m.%Y")
+
+
+def calc_date_for_priority(priority_val: str, fallback_date: str) -> str:
+    dt = datetime.now()
+    if priority_val == "Urgent":
+        return dt.strftime("%d.%m.%Y")
+
+    day_map = {
+        "1st of the month": 1,
+        "7th of the month": 7,
+        "15th of the month": 15,
+    }
+    target_day = day_map.get(priority_val)
+    if target_day is None:
+        return fallback_date
+
+    if dt.day <= target_day:
+        pay_dt = dt.replace(day=target_day)
+    else:
+        next_month = dt.month + 1 if dt.month < 12 else 1
+        next_year = dt.year if dt.month < 12 else dt.year + 1
+        pay_dt = dt.replace(year=next_year, month=next_month, day=target_day)
+    return pay_dt.strftime("%d.%m.%Y")
+
+
+def clean_description_text(desc: str) -> str:
+    s = re.sub(r"\s+", " ", str(desc or "")).strip()
+    s = re.sub(
+        r"^(?:being\s+payment\s+for|to\s+supply\s+(?:and\s+install)?|payment\s+for)\s+",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    )
+    return s[:140].strip() if s else "Items/Services"
+
+
+def get_company_token(company_name: str) -> str | None:
+    c_clean = re.sub(r"[^A-Z0-9]", "", str(company_name).upper())
+    token_checks = [
+        ("MYTOWN", "MY TOWN"),
+        ("PLAYGROUND", "PLAYGROUND"),
+        ("VENTURE", "VENTURE"),
+        ("AMAN", "AMAN"),
+        ("KBM", "KBM"),
+        ("TOP", "TOP"),
+        ("CT", "CT"),
+        ("MM", "MM"),
+        ("SP", "SP"),
+        ("YB", "YB"),
+    ]
+    for compact, canonical in token_checks:
+        if f"PARENTHOOD{compact}" in c_clean:
+            return canonical
+    return None
+
+
+def match_company_by_token(token: str) -> str | None:
+    tok_clean = re.sub(r"[^a-z0-9]", "", token.lower())
+    for comp in VALID_COMPANIES:
+        comp_clean = re.sub(r"[^a-z0-9]", "", comp.lower())
+        if f"parenthood{tok_clean}" in comp_clean:
+            return comp
+    return None
+
+
+def get_allowed_outlets_for_company(company_name: str) -> list[str]:
+    tok = get_company_token(company_name)
+    if not tok or tok not in COMPANY_ALLOWED_OUTLET_TOKENS:
+        return VALID_OUTLETS
+    raw_allowed = COMPANY_ALLOWED_OUTLET_TOKENS[tok]
+    matched = []
+    for target in raw_allowed:
+        m = match_best_dropdown(target, VALID_OUTLETS, min_score=0.4)
+        if m and m not in matched:
+            matched.append(m)
+    return matched if matched else VALID_OUTLETS
+
+
+def get_company_for_outlet(outlet_name: str) -> str | None:
+    for tok, outlets in COMPANY_ALLOWED_OUTLET_TOKENS.items():
+        for o in outlets:
+            m = match_best_dropdown(o, VALID_OUTLETS, min_score=0.4)
+            if m == outlet_name or o.lower() == outlet_name.lower():
+                return match_company_by_token(tok)
+    return None
+
+
+def detect_parenthood_company_from_text(text: str) -> str | None:
+    if not text:
+        return None
+    collapsed = re.sub(r"\s+", " ", text).upper()
+    entity_tokens = [
+        "MY TOWN",
+        "MYTOWN",
+        "PLAYGROUND",
+        "VENTURE",
+        "AMAN",
+        "KBM",
+        "TOP",
+        "CT",
+        "MM",
+        "SP",
+        "YB",
+    ]
+    for tok in entity_tokens:
+        if re.search(rf"PARENTHOOD\s+{re.escape(tok)}\b", collapsed):
+            matched = match_company_by_token(tok)
+            if matched:
+                return matched
+    return None
+
+
+def parse_filename_clues(filename: str) -> tuple[str | None, str | None]:
+    fn = filename.upper()
+    inferred_comp = detect_parenthood_company_from_text(fn)
+    inferred_outlet = None
+
+    if not inferred_comp:
+        comp_code_map = {
+            "PVSB": "VENTURE",
+            "PPSB": "PLAYGROUND",
+            "PTOP": "TOP",
+            "PMM": "MM",
+            "PMT": "MY TOWN",
+            "PSP": "SP",
+            "PAMAN": "AMAN",
+            "PCT": "CT",
+            "PYB": "YB",
+            "PKBM": "KBM",
+        }
+        for key, tok in comp_code_map.items():
+            if re.search(rf"(?<![A-Z]){re.escape(key)}(?![A-Z])", fn):
+                inferred_comp = match_company_by_token(tok)
+                break
+
+    outlet_keywords = [
+        ("THE HILLS", "The Hills, Kuching"),
+        ("HILLS", "The Hills, Kuching"),
+        ("BOULEVARD KUCHING", "Boulevard, Kuching"),
+        ("KUCHING", "Boulevard, Kuching"),
+        ("BINTULU", "Boulevard, Bintulu"),
+        ("BINTANG", "Bintang Megamall, Miri"),
+        ("MIRI", "Bintang Megamall, Miri"),
+        ("IMAGO", "Imago, Kota Kinabalu"),
+        ("KOTA KINABALU", "Imago, Kota Kinabalu"),
+        ("TOPPEN", "Toppen Shopping Centre"),
+        ("JOHOR", "Toppen Shopping Centre"),
+        ("MELAWATI", "Melawati Mall"),
+        ("MYTOWN", "Mytown Shopping Centre"),
+        ("MY TOWN", "Mytown Shopping Centre"),
+        ("PETANI", "Lotus's Sg. Petani"),
+        ("AMAN", "Aman Central"),
+        ("I-CITY", "Central I-City"),
+        ("ICITY", "Central I-City"),
+        ("PUTRA", "Sunway Putra"),
+        ("PYRAMID", "Sunway Pyramid"),
+        ("PUCHONG", "Headquaters"),
+        ("HQ", "Headquaters"),
+    ]
+    for kw, out in outlet_keywords:
+        if re.search(rf"(?<![A-Z]){re.escape(kw)}(?![A-Z])", fn) or kw in fn:
+            inferred_outlet = match_best_dropdown(out, VALID_OUTLETS, min_score=0.4) or out
+            break
+
+    return inferred_comp, inferred_outlet
+
+
+def detect_outlet_from_text(raw_text: str) -> tuple[str | None, bool]:
+    if not raw_text:
+        return None, False
+    txt = re.sub(r"\s+", " ", raw_text).upper()
+    specific_mall_patterns = [
+        (r"\bTHE\s+HILLS\b", "The Hills, Kuching"),
+        (r"\bBOULEVARD\b.*\bKUCHING\b|\bKUCHING\b.*\bBOULEVARD\b", "Boulevard, Kuching"),
+        (r"\bBOULEVARD\b.*\bBINTULU\b|\bBINTULU\b", "Boulevard, Bintulu"),
+        (r"\bBINTANG\s+MEGAMALL\b|\bMIRI\b", "Bintang Megamall, Miri"),
+        (r"\bIMAGO\b|\bKOTA\s+KINABALU\b", "Imago, Kota Kinabalu"),
+        (r"\bTOPPEN\b|\bJOHOR\s+BAHRU\b", "Toppen Shopping Centre"),
+        (r"\bMELAWATI\s+MALL\b", "Melawati Mall"),
+        (r"\bMYTOWN\b|\bMY\s+TOWN\s+SHOPPING\b", "Mytown Shopping Centre"),
+        (r"\bLOTUS'?S\b|\bSG\.?\s*PETANI\b|\bSUNGAI\s+PETANI\b", "Lotus's Sg. Petani"),
+        (r"\bAMAN\s+CENTRAL\b|\bALOR\s+SETAR\b", "Aman Central"),
+        (r"\bCENTRAL\s+I\-?CITY\b|\bSHAH\s+ALAM\b", "Central I-City"),
+        (r"\bSUNWAY\s+PUTRA\b", "Sunway Putra"),
+        (r"\bSUNWAY\s+PYRAMID\b|\bSPWF\d+\b", "Sunway Pyramid"),
+    ]
+    for pat, outlet_name in specific_mall_patterns:
+        if re.search(pat, txt):
+            matched = match_best_dropdown(outlet_name, VALID_OUTLETS, min_score=0.4)
+            return matched or outlet_name, True
+
+    if re.search(r"\bKUCHING\b", txt):
+        matched = match_best_dropdown("Boulevard, Kuching", VALID_OUTLETS, min_score=0.4)
+        return matched or "Boulevard, Kuching", False
+
+    return None, False
+
+
+def infer_outlet_from_supplier_history(
+    payee: str, allowed_outlets: list[str], df_log: pd.DataFrame
+) -> str | None:
+    if df_log.empty or not payee or payee.upper() == "MISSING":
+        return None
+    clean_p = normalize_key(payee)
+    if not clean_p:
+        return None
+    past = df_log[df_log["Status"].isin(["GENERATED", "READY TO GENERATE"])]
+    matches = []
+    for _, row in past.iterrows():
+        if normalize_key(row.get("Payee_Supplier", "")) == clean_p:
+            out = str(row.get("Outlet", "")).strip()
+            if out in allowed_outlets:
+                matches.append(out)
+    if matches:
+        return max(set(matches), key=matches.count)
+    return None
+
+
+def detect_non_invoice_clues(filename: str, raw_text: str = "") -> list[str]:
+    alerts = []
+    top_lines = [
+        ln.strip()
+        for ln in raw_text.replace("--- EXTRACTED PDF TEXT (LAYOUT PRESERVED) ---", "").splitlines()
+        if ln.strip()
+    ][:15]
+    header_block = "\n".join(top_lines)
+
+    header_block = re.sub(
+        r"(?:Quotation|Quote|Delivery\s*Order|Purchase\s*Order|Your\s*P\.?O\.?|Ref)\s*(?:No\.?|#)?\s*:\s*[^\n]+",
+        "",
+        header_block,
+        flags=re.IGNORECASE,
+    )
+    combined = f"{Path(filename).stem}\n{header_block}"
+
+    checks = [
+        (r"\bDRAFT\b", "Draft Document"),
+        (r"\bPROFORMA\b|\bPRO\-FORMA\b", "Proforma Invoice"),
+        (r"\bQUOTATION\b|\bQUOTE\b|\bQTN\b", "Quotation"),
+        (r"\bESTIMATE\b|\bCOSTING\b", "Estimate / Costing"),
+        (r"\bDELIVERY\s*ORDER\b", "Delivery Order (DO)"),
+        (r"\bPURCHASE\s*ORDER\b", "Purchase Order (PO)"),
+        (r"\bSTATEMENT\s*OF\s*ACCOUNT\b|\bSOA\b", "Statement of Account"),
+        (r"\bFOR\s*APPROVAL\s*ONLY\b|\bSAMPLE\b|\bVOID\b|\bCANCELLED\b", "Unfinalized / Void Copy"),
+    ]
+    for pattern, label in checks:
+        if re.search(pattern, combined, re.IGNORECASE):
+            if label not in alerts:
+                alerts.append(label)
+    return alerts
+
+
+def load_excel_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
+    if not LOG_EXCEL_FILE.exists():
+        gdrive_download_file(LOG_EXCEL_FILE.name, LOG_EXCEL_FILE)
+    if LOG_EXCEL_FILE.exists():
+        xls = pd.ExcelFile(LOG_EXCEL_FILE)
+        df_sub = (
+            pd.read_excel(
+                LOG_EXCEL_FILE,
+                sheet_name="Submissions",
+                dtype={"Doc_No": str, "Doc_Date": str, "Submitted_Date": str},
+            )
+            if "Submissions" in xls.sheet_names
+            else pd.DataFrame(columns=LOG_COLUMNS)
+        )
+        for col in LOG_COLUMNS:
+            if col not in df_sub.columns:
+                if col == "Full_Doc_Total_RM":
+                    df_sub[col] = df_sub.get("Amount_RM", 0.0)
+                elif col == "Payment_Pct":
+                    df_sub[col] = 100.0
+                elif col == "Discount_RM":
+                    df_sub[col] = 0.0
+                elif col == "Scan_Engine":
+                    df_sub[col] = "AI"
+                else:
+                    df_sub[col] = ""
+        df_items = (
+            pd.read_excel(LOG_EXCEL_FILE, sheet_name="Item_Price_History")
+            if "Item_Price_History" in xls.sheet_names
+            else pd.DataFrame(columns=ITEM_HISTORY_COLS)
+        )
+        return df_sub, df_items
+    return pd.DataFrame(columns=LOG_COLUMNS), pd.DataFrame(columns=ITEM_HISTORY_COLS)
+
+
+def save_excel_sheets(df_sub: pd.DataFrame, df_items: pd.DataFrame) -> bool:
+    try:
+        with pd.ExcelWriter(LOG_EXCEL_FILE, engine="openpyxl", mode="w") as writer:
+            df_sub.to_excel(writer, sheet_name="Submissions", index=False)
+            df_items.to_excel(writer, sheet_name="Item_Price_History", index=False)
+        gdrive_upload_file(LOG_EXCEL_FILE)
+        return True
+    except PermissionError:
+        st.error(
+            f"Cannot save '{LOG_EXCEL_FILE}' because it is currently open in Excel. "
+            f"Close the workbook and try again."
+        )
+        return False
+
+
+def normalize_key(text: str) -> str:
+    s = str(text).lower().strip()
+    for suffix in [
+        "sdn bhd",
+        "sdn. bhd.",
+        "enterprise",
+        "trading",
+        "resources",
+        "services",
+        "qt:",
+        "inv:",
+        "no.",
+    ]:
+        s = s.replace(suffix, "")
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def text_similarity(a: str, b: str) -> float:
+    clean_a = re.sub(r"\s+", " ", str(a).lower().strip())
+    clean_b = re.sub(r"\s+", " ", str(b).lower().strip())
+    if not clean_a or not clean_b:
+        return 0.0
+    return SequenceMatcher(None, clean_a, clean_b).ratio()
+
+
+def match_best_dropdown(val: str, valid_list: list[str], min_score: float = 0.45) -> str | None:
+    if not valid_list or not val or str(val).strip().upper() in ("", "MISSING", "UNKNOWN", "NONE"):
+        return None
+    clean_v = str(val).strip().lower()
+    for item in valid_list:
+        if item.lower() == clean_v:
+            return item
+    best_item = None
+    best_score = 0.0
+    for item in valid_list:
+        score = SequenceMatcher(None, clean_v, item.lower()).ratio()
+        if score > best_score:
+            best_score = score
+            best_item = item
+    return best_item if best_score >= min_score else None
+
+
+def check_duplicates(
+    df_log: pd.DataFrame,
+    paying_company: str,
+    outlet: str,
+    payee: str,
+    doc_no: str,
+    amount: float,
+    doc_date: str,
+    remarks: str,
+) -> list[str]:
+    dup_alerts = []
+    if df_log.empty:
+        return dup_alerts
+
+    active_rows = df_log[df_log["Status"].isin(["GENERATED", "READY TO GENERATE"])]
+    if active_rows.empty:
+        return dup_alerts
+
+    clean_payee = normalize_key(payee)
+    clean_doc = normalize_key(doc_no)
+    clean_company = str(paying_company).strip().lower()
+    clean_outlet = str(outlet).strip().lower()
+
+    for _, row in active_rows.iterrows():
+        ex_payee = normalize_key(row["Payee_Supplier"])
+        ex_doc = normalize_key(row["Doc_No"])
+        ex_company = str(row["Paying_Company"]).strip().lower()
+        ex_outlet = str(row["Outlet"]).strip().lower()
+        ex_amt = float(row.get("Full_Doc_Total_RM") or row["Amount_RM"] or 0.0)
+        ex_date = str(row["Doc_Date"]).strip()
+        ex_remarks = str(row["Remarks"])
+
+        same_payee = (clean_payee == ex_payee) and bool(clean_payee)
+        same_company = clean_company == ex_company
+        same_outlet = clean_outlet == ex_outlet
+        same_amount = abs(amount - ex_amt) < 0.01
+        same_doc_no = (clean_doc == ex_doc) and bool(clean_doc) and doc_no != "MISSING"
+        desc_sim = text_similarity(remarks, ex_remarks)
+
+        if same_payee and same_doc_no:
+            dup_alerts.append(
+                f"Duplicate Document: '{row['Payee_Supplier']}' ({row['Doc_No']}) was already submitted in Record #{row['Record_ID']}"
+            )
+            break
+        if same_company and same_payee and same_amount:
+            dup_alerts.append(
+                f"Duplicate Payment: '{row['Paying_Company']}' already has RM {amount:.2f} to '{row['Payee_Supplier']}' (Record #{row['Record_ID']})"
+            )
+            break
+        if same_company and same_outlet and desc_sim >= 0.78:
+            dup_alerts.append(
+                f"Similar Item Already Submitted ({int(desc_sim*100)}% match): '{row['Outlet']}' already has '{ex_remarks}' (Record #{row['Record_ID']})"
+            )
+            break
+        if same_company and same_outlet and same_amount and doc_date.strip() == ex_date:
+            dup_alerts.append(
+                f"Duplicate Entry: RM {amount:.2f} for {row['Outlet']} on {doc_date} already exists (Record #{row['Record_ID']})"
+            )
+            break
+
+    return dup_alerts
+
+
+def reconcile_discounts(data: dict) -> float:
+    raw_text = str(data.get("_raw_doc_text", ""))
+    has_disc_word = bool(
+        re.search(r"\b(?:DISC\.?|DISCOUNT|LESS|REBATE)\b", raw_text, re.IGNORECASE)
+    )
+    total_disc = float(data.get("total_discount_rm", 0.0) or 0.0)
+    line_items = data.get("line_items", []) or []
+
+    sum_line_disc = 0.0
+    for item in line_items:
+        qty = float(item.get("quantity", 1.0) or 1.0)
+        u_price = float(item.get("unit_price_rm", 0.0) or 0.0)
+        disc_rm = float(item.get("discount_rm", 0.0) or 0.0)
+        l_total = float(item.get("line_total_rm", 0.0) or 0.0)
+        gross = round(qty * u_price, 2)
+
+        if disc_rm <= 0 and gross > l_total > 0 and has_disc_word:
+            inferred = round(gross - l_total, 2)
+            item["discount_rm"] = inferred
+            disc_rm = inferred
+
+        sum_line_disc += disc_rm
+
+    if sum_line_disc > 0 and total_disc <= 0:
+        total_disc = round(sum_line_disc, 2)
+    elif total_disc <= 0 and has_disc_word:
+        sub_rm = float(data.get("subtotal_before_tax_rm", 0.0) or 0.0)
+        tax_rm = float(data.get("tax_or_sst_rm", 0.0) or 0.0)
+        grand_rm = float(data.get("grand_total_payable_rm", 0.0) or 0.0)
+        if sub_rm > 0 and (sub_rm + tax_rm) > grand_rm > 0:
+            total_disc = round((sub_rm + tax_rm) - grand_rm, 2)
+
+    data["total_discount_rm"] = total_disc
+    return total_disc
+
+
+def check_overpriced_items(
+    line_items: list[dict],
+    df_item_hist: pd.DataFrame,
+    tolerance_pct: float,
+    enable_market_check: bool,
+) -> list[str]:
+    price_alerts = []
+    for item in line_items:
+        desc = str(item.get("description", ""))
+        qty = float(item.get("quantity", 1.0) or 1.0)
+        unit = str(item.get("unit", "unit"))
+        u_price = float(item.get("unit_price_rm", 0.0) or 0.0)
+        disc_rm = float(item.get("discount_rm", 0.0) or 0.0)
+        l_total = float(item.get("line_total_rm", 0.0) or 0.0)
+        outlier = bool(item.get("ai_market_outlier", False))
+        note = str(item.get("ai_market_note", ""))
+
+        effective_unit_price = (
+            round(l_total / qty, 2)
+            if (disc_rm > 0 and qty > 0 and l_total > 0)
+            else u_price
+        )
+
+        if not df_item_hist.empty and effective_unit_price > 0:
+            matched_prices = []
+            for _, h_row in df_item_hist.iterrows():
+                sim = text_similarity(desc, str(h_row["Item_Description"]))
+                if sim >= 0.75 and float(h_row["Unit_Price_RM"]) > 0:
+                    matched_prices.append(
+                        (
+                            float(h_row["Unit_Price_RM"]),
+                            str(h_row["Payee_Supplier"]),
+                            str(h_row["Submitted_Date"]),
+                        )
+                    )
+            if matched_prices:
+                past_prices = sorted([p[0] for p in matched_prices])
+                median_past = past_prices[len(past_prices) // 2]
+                pct_jump = ((effective_unit_price - median_past) / median_past) * 100
+                if pct_jump > tolerance_pct:
+                    ref_sup, ref_dt = matched_prices[-1][1], matched_prices[-1][2]
+                    price_alerts.append(
+                        f"Higher Than Past Price (+{pct_jump:.0f}%): '{desc}' is RM {effective_unit_price:.2f}/{unit} "
+                        f"(previous median: RM {median_past:.2f} from {ref_sup} on {ref_dt})"
+                    )
+
+        if enable_market_check and outlier:
+            price_alerts.append(
+                f"Above Typical Market Rate: '{desc}' at RM {effective_unit_price:.2f}/{unit} ({note})"
+            )
+
+        if qty > 0 and u_price > 0 and l_total > 0:
+            gross_line = round(qty * u_price, 2)
+            net_expected = round(gross_line - disc_rm, 2)
+            if abs(net_expected - l_total) > 0.15 and abs(gross_line - l_total) > 0.15:
+                disc_txt = f" - RM {disc_rm:.2f} discount" if disc_rm > 0 else ""
+                price_alerts.append(
+                    f"Line Calculation Mismatch: '{desc}' ({qty} x RM {u_price:.2f}{disc_txt} = RM {net_expected:.2f}, but billed RM {l_total:.2f})"
+                )
+    return price_alerts
+
+
+def run_full_validation(
+    filename: str,
+    data: dict,
+    df_log: pd.DataFrame,
+    df_item_hist: pd.DataFrame,
+    tolerance_pct: float,
+    enable_market_check: bool,
+    max_age_days: int,
+) -> tuple[str, list[str], list[str], str, str, str, str, str, float, str, float]:
+    hard_blockers = []
+    soft_notes = []
+
+    fn_comp, fn_outlet = parse_filename_clues(filename)
+    total_disc_rm = reconcile_discounts(data)
+    raw_doc_text = str(data.get("_raw_doc_text", ""))
+    payee = str(data.get("payee_supplier", "MISSING")).strip()
+
+    scan_engine = str(data.get("_scan_engine", "AI")).strip()
+    if "OFFLINE" in scan_engine.upper():
+        hard_blockers.append(
+            "Scanned Without AI (Offline Fallback Used) — verify supplier, invoice no., date, and total against original PDF"
+        )
+
+    raw_doc_type = str(data.get("document_type", "Unknown")).strip()
+    is_draft_flag = bool(data.get("is_draft_or_unfinalized", False))
+    local_non_inv = data.get("_local_non_inv_clues", [])
+    is_verified_invoice = raw_doc_type.lower() in VALID_FINAL_INVOICE_TYPES
+
+    if is_draft_flag or "Draft Document" in local_non_inv:
+        hard_blockers.append(
+            "Draft Document — do not release final payment until official Invoice is issued"
+        )
+        if "draft" not in raw_doc_type.lower():
+            raw_doc_type = f"Draft ({raw_doc_type})"
+
+    if not is_verified_invoice:
+        hard_blockers.append(
+            f"Not an Official Invoice (Detected: {raw_doc_type}) — select Deposit % if paying upfront, or upload final Tax Invoice"
+        )
+    elif local_non_inv:
+        hard_warnings = [
+            c
+            for c in local_non_inv
+            if c in ("Proforma Invoice", "Unfinalized / Void Copy", "Quotation")
+        ]
+        if hard_warnings:
+            hard_blockers.append(
+                f"Document Header Warning ({', '.join(hard_warnings)}) — confirm this is a final Invoice"
+            )
+
+    raw_billed = str(data.get("raw_billed_to_name", "MISSING")).strip()
+    valid_billed = bool(data.get("billed_to_is_valid_parenthood", False))
+    text_outlet, is_specific_mall = detect_outlet_from_text(raw_doc_text)
+    ai_outlet_raw = str(data.get("outlet", "")).strip()
+    ai_outlet_matched = match_best_dropdown(ai_outlet_raw, VALID_OUTLETS)
+    ai_explicit = bool(data.get("outlet_explicitly_found", False))
+    explicit_doc_outlet = (
+        text_outlet if is_specific_mall else (ai_outlet_matched if ai_explicit else None)
+    )
+
+    doc_detected_comp = (
+        detect_parenthood_company_from_text(raw_billed)
+        or detect_parenthood_company_from_text(raw_doc_text)
+        or (
+            match_best_dropdown(
+                str(data.get("matched_paying_company", "")) or raw_billed, VALID_COMPANIES
+            )
+            if valid_billed and raw_billed.upper() != "MISSING"
+            else None
+        )
+    )
+
+    if doc_detected_comp:
+        matched_company = doc_detected_comp
+        if fn_comp and fn_comp != matched_company:
+            hard_blockers.append(
+                f"Company Mismatch: Document shows '{matched_company}', while filename indicates '{fn_comp}'"
+            )
+    elif fn_comp:
+        matched_company = fn_comp
+        hard_blockers.append(
+            f"Customer / Paying Company Not Found on Document (pre-selected '{matched_company}' from filename) — verify customer details before generating"
+        )
+    elif explicit_doc_outlet and get_company_for_outlet(explicit_doc_outlet):
+        matched_company = get_company_for_outlet(explicit_doc_outlet)
+        hard_blockers.append(
+            f"Customer / Paying Company Not Found on Document (pre-selected '{matched_company}' from outlet '{explicit_doc_outlet}') — verify customer details before generating"
+        )
+    elif fn_outlet and get_company_for_outlet(fn_outlet):
+        matched_company = get_company_for_outlet(fn_outlet)
+        hard_blockers.append(
+            f"Customer / Paying Company Not Found on Document (pre-selected '{matched_company}' from filename '{fn_outlet}') — verify customer details before generating"
+        )
+    else:
+        matched_company = VALID_COMPANIES[0]
+        hard_blockers.append(
+            f"Customer / Paying Company Missing or Invalid ('{raw_billed}') — select the correct Paying Company"
+        )
+
+    allowed_outlets = get_allowed_outlets_for_company(matched_company)
+
+    if len(allowed_outlets) == 1:
+        expected_outlet = allowed_outlets[0]
+        matched_outlet = expected_outlet
+        if explicit_doc_outlet and explicit_doc_outlet != expected_outlet:
+            hard_blockers.append(
+                f"Company-Outlet Mismatch: '{matched_company}' only handles '{expected_outlet}', but document mentions '{explicit_doc_outlet}'"
+            )
+        elif fn_outlet and fn_outlet != expected_outlet:
+            hard_blockers.append(
+                f"Company-Outlet Mismatch: '{matched_company}' only handles '{expected_outlet}', while filename says '{fn_outlet}'"
+            )
+    else:
+        if explicit_doc_outlet and explicit_doc_outlet not in allowed_outlets:
+            matched_outlet = allowed_outlets[0]
+            hard_blockers.append(
+                f"Company-Outlet Mismatch: '{matched_company}' only handles {', '.join(allowed_outlets)}, not '{explicit_doc_outlet}'"
+            )
+        elif explicit_doc_outlet and fn_outlet and explicit_doc_outlet != fn_outlet:
+            matched_outlet = explicit_doc_outlet
+            hard_blockers.append(
+                f"Outlet Conflict: Document specifies '{explicit_doc_outlet}', while filename says '{fn_outlet}'"
+            )
+        elif explicit_doc_outlet:
+            matched_outlet = explicit_doc_outlet
+        elif fn_outlet and fn_outlet in allowed_outlets:
+            matched_outlet = fn_outlet
+            if text_outlet and not is_specific_mall:
+                soft_notes.append(
+                    f"Outlet matched to '{matched_outlet}' from filename (document shows KBM Kuching billing address)"
+                )
+        elif fn_outlet and fn_outlet not in allowed_outlets:
+            matched_outlet = allowed_outlets[0]
+            hard_blockers.append(
+                f"Company-Outlet Mismatch: '{matched_company}' only handles {', '.join(allowed_outlets)}, while filename says '{fn_outlet}'"
+            )
+        else:
+            hist_outlet = infer_outlet_from_supplier_history(payee, allowed_outlets, df_log)
+            if hist_outlet:
+                matched_outlet = hist_outlet
+                soft_notes.append(
+                    f"Outlet auto-selected as '{matched_outlet}' based on past '{payee}' invoices"
+                )
+            elif text_outlet and text_outlet in allowed_outlets:
+                matched_outlet = text_outlet
+                soft_notes.append(
+                    f"Defaulted to '{matched_outlet}' (confirm if 'The Hills, Kuching')"
+                )
+            else:
+                matched_outlet = allowed_outlets[0]
+                hard_blockers.append(
+                    f"Outlet Not Specified — confirm which {matched_company} outlet ({', '.join(allowed_outlets)})"
+                )
+
+    if not payee or payee.upper() == "MISSING":
+        hard_blockers.append("Supplier Name Missing — enter Payee / Supplier manually")
+
+    inv_no = str(data.get("invoice_or_quotation_no", "MISSING")).strip()
+    if not inv_no or inv_no.upper() == "MISSING" or not re.search(r"\d", inv_no):
+        hard_blockers.append("Document Number Missing — enter Invoice / Quotation No. manually")
+
+    norm_date = str(data.get("normalized_date_dd_mm_yyyy", "MISSING")).strip()
+    raw_date = str(data.get("raw_date_printed", "MISSING")).strip()
+    if not norm_date or norm_date.upper() == "MISSING":
+        hard_blockers.append("Document Date Missing — enter Doc Date (DD.MM.YYYY)")
+    else:
+        try:
+            clean_d = re.sub(r"[/\-]", ".", norm_date)
+            parsed_dt = datetime.strptime(clean_d, "%d.%m.%Y")
+            norm_date = clean_d
+            today = datetime.now()
+            if parsed_dt > today + timedelta(days=2):
+                hard_blockers.append(f"Future Date Detected ({norm_date}) — verify document date")
+            elif (today - parsed_dt).days > max_age_days:
+                soft_notes.append(
+                    f"Dated {norm_date} ({(today - parsed_dt).days} days old) — ensure not previously paid"
+                )
+        except ValueError:
+            hard_blockers.append(f"Unreadable Date ('{raw_date}') — enter Doc Date as DD.MM.YYYY")
+
+    sub_rm = float(data.get("subtotal_before_tax_rm", 0.0) or 0.0)
+    tax_rm = float(data.get("tax_or_sst_rm", 0.0) or 0.0)
+    grand_rm = float(data.get("grand_total_payable_rm", 0.0) or 0.0)
+
+    if grand_rm <= 0:
+        hard_blockers.append("Total Amount is RM 0.00 — enter the payable amount manually")
+    else:
+        calc_no_disc = round(sub_rm + tax_rm, 2)
+        calc_with_disc = round(sub_rm - total_disc_rm + tax_rm, 2)
+        if (
+            sub_rm > 0
+            and abs(calc_no_disc - grand_rm) > 0.05
+            and abs(calc_with_disc - grand_rm) > 0.05
+        ):
+            disc_str = f" - Discount (RM {total_disc_rm:.2f})" if total_disc_rm > 0 else ""
+            hard_blockers.append(
+                f"Total Calculation Mismatch: Subtotal (RM {sub_rm:.2f}){disc_str} + Tax (RM {tax_rm:.2f}) != Total (RM {grand_rm:.2f})"
+            )
+
+    matched_prio = "15th of the month"
+
+    detected_pct = float(data.get("detected_payment_percentage", 100.0) or 100.0)
+    if detected_pct <= 0 or detected_pct > 100:
+        detected_pct = 100.0
+
+    item_summary = clean_description_text(str(data.get("item_summary", "Items/Services")))
+    is_qt = any(k in raw_doc_type.lower() for k in ["quotation", "proforma", "estimate"])
+    is_draft = "draft" in raw_doc_type.lower() or is_draft_flag
+
+    if is_qt:
+        doc_no_fmt = f"QT: {inv_no}"
+        remarks_fmt = f"QUOTATION ({inv_no}) - {item_summary}"
+    elif is_draft:
+        doc_no_fmt = f"DRAFT: {inv_no}"
+        remarks_fmt = f"DRAFT ({inv_no}) - {item_summary}"
+    elif not is_verified_invoice:
+        doc_no_fmt = inv_no
+        remarks_fmt = f"[{raw_doc_type.upper()}] {item_summary}"
+    else:
+        doc_no_fmt = inv_no
+        remarks_fmt = item_summary
+
+    hard_blockers.extend(
+        check_duplicates(
+            df_log,
+            matched_company,
+            matched_outlet,
+            payee,
+            doc_no_fmt,
+            grand_rm,
+            norm_date,
+            remarks_fmt,
+        )
+    )
+    hard_blockers.extend(
+        check_overpriced_items(
+            data.get("line_items", []), df_item_hist, tolerance_pct, enable_market_check
+        )
+    )
+
+    status = "REJECTED" if hard_blockers else "READY TO GENERATE"
+    return (
+        status,
+        hard_blockers,
+        soft_notes,
+        doc_no_fmt,
+        remarks_fmt,
+        matched_company,
+        matched_outlet,
+        matched_prio,
+        detected_pct,
+        raw_doc_type,
+        total_disc_rm,
+    )
+
+
+def generate_pr_excel(row_dict: dict) -> str:
+    wb = openpyxl.load_workbook(TEMPLATE_FILE)
+    ws = wb["Requisition Form"]
+
+    req_by = _clean_cell_str(row_dict.get("Requested_By")) or "Chan Yih Haur"
+    app_by = _clean_cell_str(row_dict.get("Approved_By")) or "DAN YAP"
+    fill_date = (
+        _clean_cell_str(row_dict.get("Submitted_Date"))
+        or datetime.now().strftime("%d.%m.%Y")
+    )
+
+    ws["B10"] = _clean_cell_str(row_dict.get("Doc_Date"))
+    ws["B12"] = _clean_cell_str(row_dict.get("Paying_Company"))
+    ws["B14"] = _clean_cell_str(row_dict.get("Outlet"))
+    ws["B16"] = _clean_cell_str(row_dict.get("Payee_Supplier"))
+    ws["B18"] = float(row_dict.get("Amount_RM") or 0.0)
+    ws["B20"] = _clean_cell_str(row_dict.get("Doc_No"))
+
+    remarks_val = _clean_cell_str(row_dict.get("Remarks"))
+    ws["B21"] = remarks_val
+    ws["B21"].alignment = Alignment(
+        horizontal=ws["B21"].alignment.horizontal or "left",
+        vertical=ws["B21"].alignment.vertical or "top",
+        wrap_text=True,
+    )
+    approx_chars_per_line = 58
+    line_count = max(
+        1, (len(remarks_val) + approx_chars_per_line - 1) // approx_chars_per_line
+    )
+    line_count += remarks_val.count("\n")
+    needed_height = max(24, line_count * 16 + 6)
+    current_h = ws.row_dimensions[21].height or 24
+    if needed_height > current_h:
+        ws.row_dimensions[21].height = needed_height
+
+    ws["B25"] = _clean_cell_str(row_dict.get("Requested_Payment_Date"))
+    ws["F25"] = _clean_cell_str(row_dict.get("Priority"))
+    ws["F27"] = "Submitted"
+    ws["B31"] = req_by
+    ws["F31"] = app_by
+
+    if _clean_cell_str(ws["B32"].value) == "":
+        ws["B32"] = None
+
+    if _clean_cell_str(ws["B36"].value) == "":
+        ws["B36"] = fill_date
+
+    if SIGNATURE_IMG_FILE.exists():
+        with Image.open(SIGNATURE_IMG_FILE) as pil_sig:
+            sig_rgba = pil_sig.convert("RGBA")
+            w_img, h_img = sig_rgba.size
+            px = sig_rgba.load()
+
+            min_x, min_y, max_x, max_y = w_img, h_img, 0, 0
+            for y in range(h_img):
+                for x in range(w_img):
+                    r, g, b, a = px[x, y]
+                    if a > 20 and not (r > 240 and g > 240 and b > 240):
+                        if x < min_x:
+                            min_x = x
+                        if y < min_y:
+                            min_y = y
+                        if x > max_x:
+                            max_x = x
+                        if y > max_y:
+                            max_y = y
+
+            if max_x >= min_x and max_y >= min_y:
+                sig_rgba = sig_rgba.crop((min_x, min_y, max_x + 1, max_y + 1))
+
+            orig_w, orig_h = sig_rgba.size
+            max_w = 125
+            max_h = 44
+            scale = (
+                min(max_w / orig_w, max_h / orig_h)
+                if orig_w > 0 and orig_h > 0
+                else 1.0
+            )
+            target_w = max(1, round(orig_w * scale))
+            target_h = max(1, round(orig_h * scale))
+
+            sig_buf = io.BytesIO()
+            sig_rgba.resize((target_w, target_h), Image.Resampling.LANCZOS).save(
+                sig_buf, format="PNG"
+            )
+            sig_buf.seek(0)
+
+        sig_img = XLImage(sig_buf)
+        ws.add_image(sig_img, "B33")
+
+    safe_payee = "".join(
+        c for c in _clean_cell_str(row_dict.get("Payee_Supplier")) if c.isalnum() or c in (" ", "_", "-")
+    ).strip()
+    safe_inv = "".join(
+        c for c in _clean_cell_str(row_dict.get("Doc_No")) if c.isalnum() or c in ("-", "_")
+    ).strip()
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_path = (
+        OUTPUT_DIR / f"PR_{row_dict['Record_ID']}_{ts}_{safe_payee}_{safe_inv}.xlsx"
+    )
+    wb.save(out_path)
+    gdrive_upload_file(out_path, subfolder=OUTPUT_DIR.name)
+    return str(out_path)
+
+
+def build_approval_listing_excel(
+    df_records: pd.DataFrame, requester: str, approver: str, batch_label: str
+) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Payment Approval Listing"
+
+    font_title = Font(name="Calibri", size=14, bold=True, color="000000")
+    font_sub = Font(name="Calibri", size=10, italic=True, color="333333")
+    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    font_body = Font(name="Calibri", size=10, color="000000")
+    font_bold = Font(name="Calibri", size=10, bold=True, color="000000")
+
+    fill_hdr = PatternFill(start_color="1F1F1F", end_color="1F1F1F", fill_type="solid")
+    fill_total = PatternFill(start_color="EDEDED", end_color="EDEDED", fill_type="solid")
+
+    thin = Side(border_style="thin", color="888888")
+    double_bottom = Side(border_style="double", color="000000")
+    top_thin = Side(border_style="thin", color="000000")
+
+    border_cell = Border(left=thin, right=thin, top=thin, bottom=thin)
+    border_total = Border(left=thin, right=thin, top=top_thin, bottom=double_bottom)
+
+    ws["A1"] = "PAYMENT REQUISITION APPROVAL LISTING"
+    ws["A1"].font = font_title
+    ws["A2"] = (
+        f"Batch / Filter: {batch_label}   |   Date: {datetime.now().strftime('%d.%m.%Y')}   |   Total Items: {len(df_records)}"
+    )
+    ws["A2"].font = font_sub
+
+    headers = [
+        "No.",
+        "Company",
+        "Outlet",
+        "Payee / Supplier",
+        "Doc / Inv No.",
+        "Doc Date",
+        "Description",
+        "Payment %",
+        "Amount (RM)",
+        "Payment Cycle",
+        "Approval Status",
+    ]
+    header_row = 4
+    for col_idx, h_text in enumerate(headers, start=1):
+        cell = ws.cell(row=header_row, column=col_idx, value=h_text)
+        cell.font = font_hdr
+        cell.fill = fill_hdr
+        cell.border = border_cell
+        cell.alignment = Alignment(
+            horizontal="center" if col_idx in (1, 6, 8, 9, 10, 11) else "left",
+            vertical="center",
+            wrap_text=True,
+        )
+    ws.row_dimensions[header_row].height = 24
+
+    sorted_df = df_records.sort_values(
+        by=["Paying_Company", "Outlet", "Record_ID"], ascending=[True, True, True]
+    )
+
+    curr_row = header_row + 1
+    for seq_no, (_, r) in enumerate(sorted_df.iterrows(), start=1):
+        pct_val = float(r.get("Payment_Pct") or 100.0)
+        amt_val = float(r.get("Amount_RM") or 0.0)
+        vals = [
+            seq_no,
+            str(r.get("Paying_Company", "")),
+            str(r.get("Outlet", "")),
+            str(r.get("Payee_Supplier", "")),
+            str(r.get("Doc_No", "")),
+            str(r.get("Doc_Date", "")),
+            str(r.get("Remarks", "")),
+            f"{pct_val:.0f}%",
+            amt_val,
+            str(r.get("Priority", "")),
+            "[   ] Approved   [   ] Hold",
+        ]
+        for col_idx, val in enumerate(vals, start=1):
+            c = ws.cell(row=curr_row, column=col_idx, value=val)
+            c.font = font_body
+            c.border = border_cell
+            if col_idx == 9:
+                c.number_format = "#,##0.00"
+                c.alignment = Alignment(horizontal="right", vertical="center")
+            elif col_idx in (1, 6, 8, 10, 11):
+                c.alignment = Alignment(horizontal="center", vertical="center")
+            else:
+                c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        ws.row_dimensions[curr_row].height = 22
+        curr_row += 1
+
+    total_row = curr_row
+    ws.cell(row=total_row, column=1, value="").border = border_total
+    for col_idx in range(2, 9):
+        c = ws.cell(row=total_row, column=col_idx, value="")
+        c.fill = fill_total
+        c.border = border_total
+    ws.cell(row=total_row, column=7, value="GRAND TOTAL PAYABLE (RM)").font = font_bold
+    ws.cell(row=total_row, column=7).alignment = Alignment(horizontal="right", vertical="center")
+
+    tot_cell = ws.cell(
+        row=total_row,
+        column=9,
+        value=f"=SUM(I{header_row + 1}:I{total_row - 1})" if len(sorted_df) > 0 else 0.0,
+    )
+    tot_cell.font = font_bold
+    tot_cell.fill = fill_total
+    tot_cell.border = border_total
+    tot_cell.number_format = "#,##0.00"
+    tot_cell.alignment = Alignment(horizontal="right", vertical="center")
+
+    for col_idx in (10, 11):
+        c = ws.cell(row=total_row, column=col_idx, value="")
+        c.fill = fill_total
+        c.border = border_total
+    ws.row_dimensions[total_row].height = 24
+
+    sig_start = total_row + 3
+    ws.cell(row=sig_start, column=2, value="Prepared & Verified By:").font = font_bold
+    ws.cell(row=sig_start, column=7, value="Approved By:").font = font_bold
+
+    ws.cell(row=sig_start + 3, column=2, value="____________________________").font = font_body
+    ws.cell(row=sig_start + 3, column=7, value="____________________________").font = font_body
+
+    ws.cell(row=sig_start + 4, column=2, value=f"Name: {requester}").font = font_bold
+    ws.cell(row=sig_start + 4, column=7, value=f"Name: {approver}").font = font_bold
+
+    ws.cell(row=sig_start + 5, column=2, value=f"Date: {datetime.now().strftime('%d.%m.%Y')}").font = font_body
+    ws.cell(row=sig_start + 5, column=7, value="Date:").font = font_body
+
+    col_widths = {
+        1: 6,
+        2: 30,
+        3: 22,
+        4: 30,
+        5: 16,
+        6: 13,
+        7: 42,
+        8: 11,
+        9: 16,
+        10: 18,
+        11: 22,
+    }
+    for col_idx, width in col_widths.items():
+        col_letter = openpyxl.utils.get_column_letter(col_idx)
+        ws.column_dimensions[col_letter].width = width
+
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+
+    out_buf = io.BytesIO()
+    wb.save(out_buf)
+    return out_buf.getvalue()
+
+
+def build_approval_text_summary(df_records: pd.DataFrame, batch_label: str) -> str:
+    sorted_df = df_records.sort_values(
+        by=["Paying_Company", "Outlet", "Record_ID"], ascending=[True, True, True]
+    )
+    grand_total = float(sorted_df["Amount_RM"].fillna(0.0).sum())
+    lines = [
+        f"*PAYMENT REQUISITION APPROVAL LISTING ({batch_label})*",
+        f"Total Items: {len(sorted_df)} | Grand Total: *RM {grand_total:,.2f}*",
+        "----------------------------------------",
+    ]
+    seq = 1
+    for comp, grp in sorted_df.groupby("Paying_Company", sort=False):
+        comp_sum = float(grp["Amount_RM"].fillna(0.0).sum())
+        lines.append(f"\n*{comp}* (Subtotal: RM {comp_sum:,.2f})")
+        for _, r in grp.iterrows():
+            amt = float(r.get("Amount_RM") or 0.0)
+            pct = float(r.get("Payment_Pct") or 100.0)
+            pct_str = f" [{pct:.0f}%]" if pct < 100.0 else ""
+            lines.append(
+                f"{seq}. {r.get('Payee_Supplier', '')} ({r.get('Outlet', '')}) — "
+                f"*RM {amt:,.2f}*{pct_str} | {r.get('Remarks', '')} ({r.get('Doc_No', '')})"
+            )
+            seq += 1
+
+    lines.append("\n----------------------------------------")
+    lines.append(f"*GRAND TOTAL: RM {grand_total:,.2f}*")
+    return "\n".join(lines)
+
+
+@st.cache_data(ttl=3600)
+def discover_active_models(api_key: str) -> list[str]:
+    models = ["gemini-3-flash-preview", "gemini-3.8-flash"]
+    try:
+        client = genai.Client(api_key=api_key, http_options={"timeout": 8000})
+        for m in client.models.list():
+            m_name = m.name.replace("models/", "")
+            if (
+                "gemini" in m_name
+                and ("flash" in m_name or "pro" in m_name)
+                and not any(
+                    bad in m_name
+                    for bad in [
+                        "live",
+                        "omni",
+                        "2.0",
+                        "2.5",
+                        "1.5",
+                        "1.0",
+                        "image",
+                        "audio",
+                        "tts",
+                        "embedding",
+                        "robotics",
+                        "computer-use",
+                    ]
+                )
+                and m_name not in models
+            ):
+                models.append(m_name)
+    except Exception:
+        pass
+    return models
+
+
+def call_groq_text_engine(groq_key: str, text_content: str, prompt: str) -> dict | None:
+    if not groq_key:
+        return None
+    for groq_model in ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]:
+        try:
+            payload = json.dumps(
+                {
+                    "model": groq_model,
+                    "temperature": 0.0,
+                    "response_format": {"type": "json_object"},
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Return ONLY a valid JSON object matching the exact requested keys.",
+                        },
+                        {"role": "user", "content": f"{prompt}\n\n{text_content}"},
+                    ],
+                }
+            ).encode("utf-8")
+
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {groq_key.strip()}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "Mozilla/5.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                raw_json = body["choices"][0]["message"]["content"].strip()
+                if raw_json.startswith("```"):
+                    raw_json = re.sub(
+                        r"^```(?:json)?\s*|\s*```$", "", raw_json, flags=re.DOTALL
+                    )
+                parsed = json.loads(raw_json)
+                if isinstance(parsed, list) and parsed:
+                    parsed = parsed[0]
+                if isinstance(parsed, dict) and parsed.get("payee_supplier"):
+                    return parsed
+        except Exception:
+            continue
+    return None
+
+
+def offline_regex_fallback(filename: str, text_content: str) -> dict:
+    fn_comp, fn_outlet = parse_filename_clues(filename)
+    txt = text_content.replace("--- EXTRACTED PDF TEXT (LAYOUT PRESERVED) ---", "").strip()
+    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+
+    supplier = lines[0][:80] if lines else "MISSING"
+
+    doc_no = "MISSING"
+    inv_patterns = [
+        r"(?:TAX\s*INVOICE|INVOICE|QUOTATION|INV|QT|REF|DOC)\s*(?:NO\.?|NUMBER|#|:)\s*[:\-]?\s*(?=[A-Z0-9\-\/]*\d)([A-Z0-9\-\/]{3,25})",
+        r"\b(?:INV|QT|IV|R)[\-\/]?\d{3,12}\b",
+    ]
+    for pat in inv_patterns:
+        m = re.search(pat, txt, re.IGNORECASE)
+        if m:
+            doc_no = (m.group(1) if m.lastindex else m.group(0)).strip()
+            break
+
+    if doc_no == "MISSING":
+        fn_code = re.search(r"\b([A-Z]{1,5}[\-\/]?\d{3,10})\b", filename, re.IGNORECASE)
+        if fn_code:
+            doc_no = fn_code.group(1).upper()
+
+    local_clues = detect_non_invoice_clues(filename, txt)
+    is_draft = "Draft Document" in local_clues
+    top_header = "\n".join(lines[:15])
+    if is_draft:
+        doc_type = "Draft"
+    elif re.search(r"\bTAX\s*INVOICE\b", top_header, re.IGNORECASE):
+        doc_type = "Tax Invoice"
+    elif re.search(r"\bINVOICE\b", top_header, re.IGNORECASE):
+        doc_type = "Invoice"
+    elif local_clues:
+        doc_type = local_clues[0]
+    else:
+        doc_type = "Unknown"
+
+    date_match = re.search(r"\b(\d{1,2})[/\-\.](\d{1,2})[/\-\.](20\d{2})\b", txt)
+    norm_date = (
+        f"{int(date_match.group(1)):02d}.{int(date_match.group(2)):02d}.{date_match.group(3)}"
+        if date_match
+        else "MISSING"
+    )
+
+    amounts = [
+        float(m.replace(",", ""))
+        for m in re.findall(
+            r"(?:RM|TOTAL|PAYABLE|NETT)\s*[:\-]?\s*(\d{1,3}(?:,\d{3})*\.\d{2})",
+            txt,
+            re.IGNORECASE,
+        )
+    ]
+    grand_total = max(amounts) if amounts else 0.0
+
+    text_outlet, is_spec = detect_outlet_from_text(txt)
+    detected_comp = detect_parenthood_company_from_text(txt) or fn_comp
+    return {
+        "document_type": doc_type,
+        "is_draft_or_unfinalized": is_draft,
+        "raw_billed_to_name": detected_comp or "MISSING",
+        "billed_to_is_valid_parenthood": bool(detected_comp),
+        "matched_paying_company": detected_comp or VALID_COMPANIES[0],
+        "outlet": text_outlet or fn_outlet or "",
+        "outlet_explicitly_found": is_spec,
+        "raw_date_printed": norm_date,
+        "normalized_date_dd_mm_yyyy": norm_date,
+        "payee_supplier": supplier,
+        "invoice_or_quotation_no": doc_no,
+        "subtotal_before_tax_rm": grand_total,
+        "total_discount_rm": 0.0,
+        "tax_or_sst_rm": 0.0,
+        "grand_total_payable_rm": grand_total,
+        "detected_payment_percentage": 100.0,
+        "item_summary": f"Offline parsed: {Path(filename).stem}",
+        "line_items": [],
+        "_local_non_inv_clues": local_clues,
+        "_raw_doc_text": txt,
+        "_scan_engine": "OFFLINE REGEX (No AI)",
+    }
+
+
+def prepare_document_part(raw_bytes: bytes, suffix: str) -> tuple[types.Part | str, str]:
+    mime_map = {
+        ".pdf": "application/pdf",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+    }
+    mime_type = mime_map.get(suffix, "application/pdf")
+
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            pages_text = []
+            for page in reader.pages:
+                try:
+                    t = page.extract_text(extraction_mode="layout") or ""
+                except TypeError:
+                    t = page.extract_text() or ""
+                pages_text.append(t)
+            extracted_text = "\n\n".join(pages_text).strip()
+            if len(extracted_text) >= 80:
+                kb_size = max(1, round(len(extracted_text.encode("utf-8")) / 1024))
+                return (
+                    f"--- EXTRACTED PDF TEXT (LAYOUT PRESERVED) ---\n{extracted_text}",
+                    f"{kb_size} KB text",
+                )
+        except Exception:
+            pass
+
+    elif suffix in (".jpg", ".jpeg", ".png"):
+        try:
+            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+            if max(img.size) > 1400:
+                img.thumbnail((1400, 1400))
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=80)
+                raw_bytes = buf.getvalue()
+                mime_type = "image/jpeg"
+        except Exception:
+            pass
+
+    size_mb = round(len(raw_bytes) / (1024 * 1024), 2)
+    return types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), f"{size_mb} MB"
+
+
+def scan_single_file_worker(
+    idx_order: int,
+    filename: str,
+    raw_bytes: bytes,
+    api_keys_list: list[str],
+    groq_key: str,
+    valid_companies: list[str],
+    valid_outlets: list[str],
+) -> tuple[int, str, bytes, dict | None, str | None]:
+    suffix = Path(filename).suffix.lower()
+    doc_part, size_label = prepare_document_part(raw_bytes, suffix)
+    raw_text_str = doc_part if isinstance(doc_part, str) else ""
+    fn_comp, fn_outlet = parse_filename_clues(filename)
+    local_non_inv_clues = detect_non_invoice_clues(filename, raw_text_str)
+
+    hint_line = ""
+    if fn_comp or fn_outlet:
+        hint_line = f"Filename Clues (verify against document): Company='{fn_comp or 'Unknown'}', Outlet='{fn_outlet or 'Unknown'}'\n"
+
+    prompt = (
+        f"You are a strict senior Malaysian accounts payable auditor for 'Parenthood Venture Sdn Bhd' (indoor playground chain).\n"
+        f"Filename: '{filename}'\n"
+        f"{hint_line}"
+        f"Valid Paying Companies: {valid_companies}\n"
+        f"Valid Outlets: {valid_outlets}\n"
+        f"STRICT COMPANY <-> OUTLET OWNERSHIP MAP:\n"
+        f"- Parenthood Venture Sdn Bhd -> Headquaters ONLY\n"
+        f"- Parenthood CT Sdn Bhd -> Central I-City ONLY\n"
+        f"- Parenthood MM Sdn Bhd -> Melawati Mall ONLY\n"
+        f"- Parenthood Playground Sdn Bhd -> Sunway Pyramid, Sunway Putra ONLY\n"
+        f"- Parenthood My Town Sdn Bhd -> Mytown Shopping Centre ONLY\n"
+        f"- Parenthood KBM Sdn Bhd -> Boulevard, Kuching | Bintang Megamall, Miri | Boulevard, Bintulu | The Hills, Kuching ONLY\n"
+        f"- Parenthood Aman Sdn Bhd -> Aman Central ONLY\n"
+        f"- Parenthood SP Sdn Bhd -> Lotus's Sg. Petani ONLY\n"
+        f"- Parenthood YB Sdn Bhd -> Imago, Kota Kinabalu ONLY\n"
+        f"- Parenthood TOP Sdn Bhd -> Toppen Shopping Centre ONLY\n\n"
+        f"DOCUMENT CLASSIFICATION RULES:\n"
+        f"- Look at the MAIN TOP HEADING of the document ONLY: 'Invoice', 'Tax Invoice', 'e-Invoice', 'Quotation', 'Proforma Invoice', 'Draft', 'Delivery Order', 'Purchase Order', 'Statement of Account', 'Estimate', 'Receipt', or 'Unknown'.\n"
+        f"- If the top heading says 'Invoice' or 'Tax Invoice', document_type MUST be 'Invoice' or 'Tax Invoice' even if 'Quotation No:' or 'Delivery Order:' appears in a reference field.\n"
+        f"- If ANY watermark/label says 'DRAFT', 'SAMPLE', 'FOR APPROVAL ONLY', or 'UNFINALIZED', set document_type='Draft' and is_draft_or_unfinalized=true.\n"
+        f"PAYING COMPANY vs. OUTLET RULES:\n"
+        f"- Look across ALL customer/recipient labels on the document (such as 'Bill To:', 'Name:', 'To:', 'Customer:', 'Sold To:', 'Client:', 'Attn:') and anywhere on the document body for a Parenthood Sdn Bhd company name.\n"
+        f"- Put ONLY the Parenthood Sdn Bhd company name actually printed on the document into raw_billed_to_name (e.g. 'PARENTHOOD KBM SDN BHD' -> 'Parenthood KBM Sdn Bhd').\n"
+        f"- If NO Parenthood company name is printed anywhere on the document (for example 'BILL TO:' or 'NAME:' is blank), set raw_billed_to_name='MISSING' and billed_to_is_valid_parenthood=false (NEVER copy a company or outlet from the filename into raw_billed_to_name).\n"
+        f"- Set outlet_explicitly_found=true ONLY if a specific mall/outlet is explicitly named on the document. If only a generic city like 'KUCHING SARAWAK' is printed under the company box with NO mall name, set outlet='' and outlet_explicitly_found=false.\n\n"
+        f"Return ONLY valid JSON with these exact keys:\n"
+        f'{{"document_type": "Invoice|Tax Invoice|e-Invoice|Quotation|Proforma Invoice|Draft|Delivery Order|Purchase Order|Statement of Account|Estimate|Receipt|Unknown", '
+        f'"is_draft_or_unfinalized": false, '
+        f'"raw_billed_to_name": "exact Billed To / Customer company name printed on document, or MISSING", '
+        f'"billed_to_is_valid_parenthood": true, '
+        f'"matched_paying_company": "exact match from Valid Paying Companies", '
+        f'"outlet": "exact match from Valid Outlets ONLY if a mall/outlet is named on the document, else empty string", '
+        f'"outlet_explicitly_found": false, '
+        f'"raw_date_printed": "exact date printed or MISSING", '
+        f'"normalized_date_dd_mm_yyyy": "DD.MM.YYYY or MISSING", '
+        f'"payee_supplier": "supplier company name from top letterhead or MISSING", '
+        f'"invoice_or_quotation_no": "ONLY the alphanumeric document code (e.g. R-2020, TWT4077, IV26043 — NEVER just the word INV or QT; ignore PO/DO) or MISSING", '
+        f'"subtotal_before_tax_rm": 0.0, '
+        f'"total_discount_rm": 0.0, '
+        f'"tax_or_sst_rm": 0.0, '
+        f'"grand_total_payable_rm": 0.0, '
+        f'"detected_payment_percentage": 100.0, '
+        f'"item_summary": "concise 6-12 word description of work/goods", '
+        f'"line_items": [{{"description": "", "quantity": 1.0, "unit": "unit", "unit_price_rm": 0.0, "discount_rm": 0.0, "line_total_rm": 0.0, "ai_market_outlier": false, "ai_market_note": ""}}]}}\n'
+        f"STRICT EXTRACTION RULES:\n"
+        f"1. Malaysian dates are DD/MM/YYYY -> DD.MM.YYYY.\n"
+        f"2. DISCOUNTS: Check BOTH line-item columns ('DISC.', 'Disc', 'Discount', '%') AND summary lines ('Less Discount', 'Trade Discount', 'Rebate'). Extract 'discount_rm' and 'total_discount_rm' as positive numbers and put the NET discounted amount into 'line_total_rm' and 'grand_total_payable_rm'.\n"
+        f"3. Never put gross/undiscounted subtotal into grand_total_payable_rm."
+    )
+
+    if isinstance(doc_part, str) and groq_key:
+        parsed = call_groq_text_engine(groq_key, doc_part, prompt)
+        if parsed:
+            parsed["_local_non_inv_clues"] = local_non_inv_clues
+            parsed["_raw_doc_text"] = raw_text_str
+            parsed["_scan_engine"] = "Groq AI"
+            return idx_order, filename, raw_bytes, parsed, None
+
+    for key_item in api_keys_list:
+        models_to_try = discover_active_models(key_item)
+        client = genai.Client(
+            api_key=key_item,
+            http_options={
+                "timeout": 18000,
+                "retry_options": {"attempts": 1},
+            },
+        )
+        for target_model in models_to_try:
+            try:
+                resp = client.models.generate_content(
+                    model=target_model,
+                    contents=[doc_part, prompt],
+                    config={
+                        "response_mime_type": "application/json",
+                        "temperature": 0.0,
+                    },
+                )
+                raw_json = resp.text.strip()
+                if raw_json.startswith("```"):
+                    raw_json = re.sub(
+                        r"^```(?:json)?\s*|\s*```$", "", raw_json, flags=re.DOTALL
+                    )
+                parsed = json.loads(raw_json)
+                if isinstance(parsed, list) and parsed:
+                    parsed = parsed[0]
+                parsed["_local_non_inv_clues"] = local_non_inv_clues
+                parsed["_raw_doc_text"] = raw_text_str
+                parsed["_scan_engine"] = f"Gemini AI ({target_model})"
+                return idx_order, filename, raw_bytes, parsed, None
+            except Exception as e:
+                err_str = str(e)
+                if any(k in err_str for k in ["429", "RESOURCE_EXHAUSTED", "404", "NOT_FOUND"]):
+                    continue
+                time.sleep(0.4 + random.uniform(0.1, 0.5))
+                continue
+
+    if isinstance(doc_part, str):
+        return idx_order, filename, raw_bytes, offline_regex_fallback(filename, doc_part), None
+
+    return (
+        idx_order,
+        filename,
+        raw_bytes,
+        None,
+        f"Image/scanned PDF vision quota reached ({size_label}). Add another comma-separated Vision key in the sidebar.",
+    )
+
+
+def execute_batch_generation_and_email(
+    df_cur: pd.DataFrame,
+    df_items_cur: pd.DataFrame,
+    target_rows: pd.DataFrame,
+    today_str: str,
+    default_pay_date: str,
+    auto_sync_pay_date: bool,
+    auto_send_email: bool,
+    cpanel_host: str,
+    cpanel_port: int,
+    cpanel_user: str,
+    cpanel_pass: str,
+    cpanel_ssl: bool,
+    cpanel_global_cc: str,
+    save_webmail_sent: bool,
+):
+    """Commits user edits, generates PR Excel forms safely, dispatches grouped emails, and prompts on any failure."""
+    routing_map = load_email_routing()
+    new_hist_rows = []
+    generated_records = []
+    gen_failed_ids = set()
+    batch_errors = []
+
+    pct_map = {
+        "100% (Full Payment)": 100.0,
+        "50% (Deposit / 1st Tranche)": 50.0,
+        "40% (Progress Payment)": 40.0,
+        "30% (Deposit)": 30.0,
+        "20% (Balance Payment)": 20.0,
+        "10% (Retention / Final)": 10.0,
+    }
+
+    for idx, r in target_rows.iterrows():
+        rid = int(r["Record_ID"])
+        is_rej = r["Status"] == "REJECTED"
+        prev_flags = str(r.get("Validation_Flags") or "")
+
+        ed_comp = st.session_state.get(f"c_{rid}", r["Paying_Company"])
+        ed_out = st.session_state.get(f"o_{rid}", r["Outlet"])
+        ed_no = st.session_state.get(f"n_{rid}", str(r["Doc_No"]))
+        ed_full_total = float(
+            st.session_state.get(
+                f"ft_{rid}",
+                float(r.get("Full_Doc_Total_RM") or r.get("Amount_RM") or 0.0),
+            )
+        )
+
+        pct_choice = st.session_state.get(f"pct_sel_{rid}", "100% (Full Payment)")
+        if pct_choice == "Custom %":
+            active_pct = float(st.session_state.get(f"cust_pct_{rid}", 50.0))
+        else:
+            active_pct = pct_map.get(pct_choice, 100.0)
+
+        calc_payable = round(ed_full_total * (active_pct / 100.0), 2)
+        ed_amt = float(st.session_state.get(f"a_{rid}_{active_pct}", calc_payable))
+        ed_prio = st.session_state.get(f"p_{rid}", r["Priority"])
+        ed_payee = st.session_state.get(f"s_{rid}", str(r["Payee_Supplier"]))
+        ed_date = st.session_state.get(f"d_{rid}", str(r["Doc_Date"]))
+
+        base_remark = str(r["Remarks"])
+        if active_pct < 100.0 and f"[{active_pct:.0f}%" not in base_remark:
+            default_rem = f"[{active_pct:.0f}% PAYMENT of RM {ed_full_total:,.2f}] {base_remark}"
+        else:
+            default_rem = base_remark
+        ed_rem = st.session_state.get(f"r_{rid}_{active_pct}", default_rem)
+
+        final_pay_date = (
+            calc_date_for_priority(ed_prio, default_pay_date)
+            if auto_sync_pay_date
+            else default_pay_date
+        )
+
+        df_cur.at[idx, "Paying_Company"] = ed_comp
+        df_cur.at[idx, "Outlet"] = ed_out
+        df_cur.at[idx, "Payee_Supplier"] = ed_payee
+        df_cur.at[idx, "Doc_No"] = ed_no
+        df_cur.at[idx, "Full_Doc_Total_RM"] = ed_full_total
+        df_cur.at[idx, "Payment_Pct"] = active_pct
+        df_cur.at[idx, "Amount_RM"] = ed_amt
+        df_cur.at[idx, "Doc_Date"] = ed_date
+        df_cur.at[idx, "Priority"] = ed_prio
+        df_cur.at[idx, "Requested_Payment_Date"] = final_pay_date
+        df_cur.at[idx, "Remarks"] = ed_rem
+
+        try:
+            excel_path = generate_pr_excel(df_cur.loc[idx].to_dict())
+            df_cur.at[idx, "Submitted_Date"] = today_str
+            df_cur.at[idx, "Status"] = "GENERATED"
+            df_cur.at[idx, "Excel_Form_File"] = excel_path
+            if is_rej:
+                df_cur.at[idx, "Validation_Flags"] = (
+                    f"Verified & batch-approved ({prev_flags})"
+                )
+            if (
+                "pending_line_items" in st.session_state
+                and rid in st.session_state["pending_line_items"]
+            ):
+                new_hist_rows.extend(st.session_state["pending_line_items"][rid])
+            generated_records.append(df_cur.loc[idx].to_dict())
+        except Exception as gen_err:
+            gen_failed_ids.add(rid)
+            df_cur.at[idx, "Status"] = "REJECTED"
+            df_cur.at[idx, "Validation_Flags"] = f"Form Generation Failed: {gen_err}"
+            batch_errors.append(
+                f"#{rid} ({ed_payee}): Excel generation failed — {gen_err}"
+            )
+
+    email_notices = []
+    if auto_send_email and generated_records:
+        batch_res = send_batch_prs_via_cpanel_smtp(
+            cpanel_host,
+            int(cpanel_port),
+            cpanel_user,
+            cpanel_pass,
+            cpanel_ssl,
+            generated_records,
+            routing_map,
+            cpanel_global_cc,
+            save_webmail_sent,
+        )
+        for rec in generated_records:
+            rid = int(rec["Record_ID"])
+            ok, msg = batch_res.get(rid, (False, "Not processed"))
+            row_idx = df_cur[df_cur["Record_ID"] == rid].index[0]
+            df_cur.at[row_idx, "Email_Status"] = (
+                f"SENT ({msg})" if ok else f"FAILED ({msg})"
+            )
+            email_notices.append(
+                (ok, f"#{rid} [{rec['Paying_Company']}] ({rec['Payee_Supplier']}): {msg}")
+            )
+            if not ok:
+                batch_errors.append(
+                    f"#{rid} [{rec['Paying_Company']}] ({rec['Payee_Supplier']}): Email failed — {msg}"
+                )
+    else:
+        for rec in generated_records:
+            rid = int(rec["Record_ID"])
+            row_idx = df_cur[df_cur["Record_ID"] == rid].index[0]
+            df_cur.at[row_idx, "Email_Status"] = "SKIPPED"
+
+    df_items_updated = pd.concat(
+        [df_items_cur, pd.DataFrame(new_hist_rows)], ignore_index=True
+    )
+    if save_excel_sheets(df_cur, df_items_updated):
+        st.session_state["last_email_notices"] = email_notices
+        st.session_state["last_batch_errors"] = batch_errors
+
+        remaining_after = df_cur[
+            df_cur["Record_ID"].isin(st.session_state.get("active_batch_ids", []))
+            & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
+        ]
+        if remaining_after.empty and not gen_failed_ids:
+            st.session_state["active_batch_ids"] = []
+            st.session_state["hide_pending_queue"] = False
+            st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+        st.rerun()
+
+
+# ================= SIDEBAR CONTROLS =================
+st.sidebar.header("Submission & Validation Settings")
+api_key_raw = st.sidebar.text_input(
+    "Primary Vision/OCR Key(s) (comma-separated)",
+    value=get_secret_val("GEMINI_API_KEY", ""),
+    type="password",
+)
+groq_api_key = st.sidebar.text_input(
+    "Secondary Text Engine Key",
+    value=get_secret_val("GROQ_API_KEY", ""),
+    type="password",
+)
+default_requester = st.sidebar.text_input("Requested By", value="Chan Yih Haur")
+default_approver = st.sidebar.text_input("Authorized / Approved By", value="DAN YAP")
+
+DEFAULT_PRIORITY, AUTO_NEXT_PAY_DATE = get_next_payment_cycle()
+default_pay_date = st.sidebar.text_input(
+    "Default Next Payment Date (DD.MM.YYYY)", value=AUTO_NEXT_PAY_DATE
+)
+auto_sync_pay_date = st.sidebar.checkbox(
+    "Auto-Sync Payment Date when Priority Changes", value=True
+)
+
+st.sidebar.markdown("---")
+st.sidebar.subheader("cPanel Auto-Email Settings")
+auto_send_email = st.sidebar.checkbox(
+    "Auto-Send Grouped Email to Accounts on Generate", value=True
+)
+save_webmail_sent = st.sidebar.checkbox(
+    "Save Copy in cPanel Webmail 'Sent' Folder", value=True
+)
+cpanel_host = st.sidebar.text_input(
+    "cPanel Mail Server (SMTP Host)",
+    value=get_secret_val("CPANEL_SMTP_HOST", "mail.theparenthood.com.my"),
+)
+cpanel_port = st.sidebar.number_input(
+    "SMTP Port (587 STARTTLS / 465 SSL)", min_value=25, max_value=2525, value=587
+)
+cpanel_ssl = st.sidebar.checkbox("Use Direct SSL (Port 465)", value=False)
+cpanel_user = st.sidebar.text_input(
+    "Your Company Email",
+    value=get_secret_val("CPANEL_EMAIL_USER", "yih.haur@theparenthood.com.my"),
+)
+cpanel_pass = st.sidebar.text_input(
+    "Email Password",
+    value=get_secret_val("CPANEL_EMAIL_PASS", ""),
+    type="password",
+)
+cpanel_global_cc = st.sidebar.text_input(
+    "Always CC (Optional, comma-separated)",
+    value=get_secret_val("CPANEL_GLOBAL_CC", ""),
+)
+
+if st.sidebar.button("Test cPanel SMTP Login"):
+    if not cpanel_host or not cpanel_user or not cpanel_pass:
+        st.sidebar.error("Fill in SMTP Host, Email, and Password first.")
+    else:
+        try:
+            srv, used_port = open_cpanel_smtp_connection(
+                cpanel_host, int(cpanel_port), cpanel_user, cpanel_pass, cpanel_ssl
+            )
+            srv.quit()
+            st.sidebar.success(f"cPanel SMTP connected successfully (Port {used_port}).")
+        except Exception as smtp_err:
+            st.sidebar.error(f"Connection failed: {smtp_err}")
+
+st.sidebar.markdown("---")
+st.sidebar.subheader("Audit Rules")
+price_tolerance = st.sidebar.slider(
+    "Overprice Alert vs Past History (%)", min_value=5, max_value=50, value=20
+)
+max_doc_age_days = st.sidebar.number_input(
+    "Soft Note on Invoices Older Than (Days)", min_value=15, max_value=365, value=60
+)
+enable_market_check = st.sidebar.checkbox(
+    "Flag Suspect Malaysian Market Rates", value=True
+)
+
+gdrive_srv, gdrive_fid = get_gdrive_client()
+if gdrive_srv and gdrive_fid:
+    st.sidebar.success("Google Drive Cloud Sync: Connected")
+else:
+    st.sidebar.warning("Google Drive Cloud Sync: Not configured (local storage only)")
+
+today_str = datetime.now().strftime("%d.%m.%Y")
+st.sidebar.info(
+    f"Today's Submission Date: **{today_str}**\n\n"
+    f"Default Cycle: **{DEFAULT_PRIORITY}** ({default_pay_date})"
+)
+
+st.title("The Parenthood — Payment Requisition Portal")
+tab_upload, tab_log, tab_prices, tab_routing = st.tabs(
+    [
+        "1. Scan, Validate & Generate",
+        "2. Requisition Log & Approval Listing",
+        "3. Item Price History",
+        "4. Accounts Email Routing",
+    ]
+)
+
+# ================= TAB 1: SCAN & VALIDATE FIRST =================
+with tab_upload:
+    st.markdown("### Step 1: Upload & AI Document Audit")
+    st.caption(
+        f"Auto-checks: **Invoice vs. Quotation/Draft** • **Company ↔ Outlet Ownership** • "
+        f"**Math & Discounts** • **Duplicates** • **Price Jump >{price_tolerance}%**"
+    )
+
+    if "uploader_key" not in st.session_state:
+        st.session_state["uploader_key"] = 0
+
+    uploaded_files = st.file_uploader(
+        "Upload Supplier Invoices or Quotations (PDF / JPG / PNG — supports 30+ files at once)",
+        type=["pdf", "jpg", "jpeg", "png"],
+        accept_multiple_files=True,
+        key=f"inv_uploader_{st.session_state['uploader_key']}",
+    )
+
+    if st.button("Scan & Validate Batch Now", type="primary", disabled=not uploaded_files):
+        keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
+        if not keys_list and not groq_api_key.strip():
+            st.error("Enter at least one API Key in the left sidebar first.")
+        elif not Path(TEMPLATE_FILE).exists():
+            st.error(f"Template '{TEMPLATE_FILE}' not found in the application folder.")
+        else:
+            df_log, df_items = load_excel_sheets()
+            next_id = int(df_log["Record_ID"].max()) + 1 if not df_log.empty else 1
+
+            total_files = len(uploaded_files)
+            file_jobs = [(i, uf.name, uf.read()) for i, uf in enumerate(uploaded_files)]
+            scan_results = []
+            failed_files = []
+            completed_count = 0
+            t0 = time.time()
+
+            with st.status(
+                f"AI scanning {total_files} document(s)...",
+                expanded=True,
+            ) as ai_status:
+                progress = st.progress(0)
+
+                with ThreadPoolExecutor(max_workers=MAX_PARALLEL_SCANS) as executor:
+                    futures = [
+                        executor.submit(
+                            scan_single_file_worker,
+                            idx_order,
+                            fname,
+                            fbytes,
+                            keys_list,
+                            groq_api_key.strip(),
+                            VALID_COMPANIES,
+                            VALID_OUTLETS,
+                        )
+                        for idx_order, fname, fbytes in file_jobs
+                    ]
+                    for fut in as_completed(futures):
+                        idx_order, fname, fbytes, parsed_dict, err_msg = fut.result()
+                        completed_count += 1
+                        progress.progress(completed_count / total_files)
+                        elapsed = round(time.time() - t0, 1)
+                        ai_status.update(
+                            label=f"AI scanning... ({completed_count}/{total_files} completed, {elapsed}s)",
+                            state="running",
+                        )
+                        engine_tag = (
+                            parsed_dict.get("_scan_engine", "AI")
+                            if parsed_dict
+                            else "Failed"
+                        )
+                        st.write(
+                            f"Scanned **{fname}** via **{engine_tag}** ({completed_count}/{total_files})"
+                        )
+                        if parsed_dict is not None:
+                            scan_results.append((idx_order, fname, fbytes, parsed_dict))
+                        else:
+                            failed_files.append((fname, err_msg))
+
+                total_sec = round(time.time() - t0, 1)
+                ai_status.update(
+                    label=f"AI scan complete — {len(scan_results)}/{total_files} document(s) audited in {total_sec}s",
+                    state="complete",
+                    expanded=False,
+                )
+
+            scan_results.sort(key=lambda x: x[0])
+            new_sub_rows = []
+            current_batch_ids = []
+            if "pending_line_items" not in st.session_state:
+                st.session_state["pending_line_items"] = {}
+            if "uploaded_doc_bytes" not in st.session_state:
+                st.session_state["uploaded_doc_bytes"] = {}
+
+            for _, fname, fbytes, extracted in scan_results:
+                combined_log = pd.concat(
+                    [df_log, pd.DataFrame(new_sub_rows)], ignore_index=True
+                )
+                (
+                    status,
+                    hard_blockers,
+                    soft_notes,
+                    doc_no_fmt,
+                    remarks_fmt,
+                    matched_comp,
+                    matched_out,
+                    matched_prio,
+                    detected_pct,
+                    classified_doc_type,
+                    total_disc_rm,
+                ) = run_full_validation(
+                    fname,
+                    extracted,
+                    combined_log,
+                    df_items,
+                    price_tolerance,
+                    enable_market_check,
+                    int(max_doc_age_days),
+                )
+
+                safe_orig_name = f"INV_{next_id}_{Path(fname).name}"
+                saved_src_path = UPLOAD_ARCHIVE_DIR / safe_orig_name
+                saved_src_path.write_bytes(fbytes)
+                gdrive_upload_file(saved_src_path, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                st.session_state["uploaded_doc_bytes"][next_id] = (fname, fbytes)
+
+                full_total_rm = float(
+                    extracted.get("grand_total_payable_rm", 0.0) or 0.0
+                )
+                payable_rm = round(full_total_rm * (detected_pct / 100.0), 2)
+
+                line_items = extracted.get("line_items", []) or []
+                summary_parts = []
+                for it in line_items:
+                    qty = float(it.get("quantity", 1) or 1)
+                    unit = it.get("unit", "unit")
+                    up = float(it.get("unit_price_rm", 0) or 0)
+                    disc = float(it.get("discount_rm", 0) or 0)
+                    lt = float(it.get("line_total_rm", 0) or 0)
+                    disc_tag = f" - RM{disc:.2f} disc = RM{lt:.2f}" if disc > 0 else ""
+                    summary_parts.append(
+                        f"{it.get('description', '')} ({qty} {unit} @ RM{up:.2f}{disc_tag})"
+                    )
+                if not summary_parts and total_disc_rm > 0:
+                    summary_parts.append(f"Total Discount Applied: RM {total_disc_rm:.2f}")
+                items_summary_str = " | ".join(summary_parts)
+
+                row_data = {
+                    "Record_ID": next_id,
+                    "Submitted_Date": "",
+                    "Status": status,
+                    "Scan_Engine": str(extracted.get("_scan_engine", "AI")),
+                    "Email_Status": "PENDING",
+                    "Validation_Flags": "; ".join(hard_blockers)
+                    if hard_blockers
+                    else "Passed all checks",
+                    "Soft_Notes": "; ".join(soft_notes) if soft_notes else "",
+                    "Filename": fname,
+                    "Source_File_Path": str(saved_src_path),
+                    "Doc_Type": classified_doc_type,
+                    "Doc_Date": str(
+                        extracted.get("normalized_date_dd_mm_yyyy", "MISSING")
+                    ),
+                    "Paying_Company": matched_comp,
+                    "Outlet": matched_out,
+                    "Payee_Supplier": str(extracted.get("payee_supplier", "MISSING")),
+                    "Doc_No": doc_no_fmt,
+                    "Subtotal_RM": float(
+                        extracted.get("subtotal_before_tax_rm", 0.0) or 0.0
+                    ),
+                    "Discount_RM": total_disc_rm,
+                    "Tax_RM": float(extracted.get("tax_or_sst_rm", 0.0) or 0.0),
+                    "Full_Doc_Total_RM": full_total_rm,
+                    "Payment_Pct": detected_pct,
+                    "Amount_RM": payable_rm,
+                    "Priority": matched_prio,
+                    "Requested_Payment_Date": default_pay_date,
+                    "Requested_By": default_requester,
+                    "Approved_By": default_approver,
+                    "Remarks": remarks_fmt,
+                    "Line_Items_Summary": items_summary_str,
+                    "Excel_Form_File": "",
+                }
+
+                hist_rows = []
+                for it in line_items:
+                    qty = float(it.get("quantity", 1.0) or 1.0)
+                    up = float(it.get("unit_price_rm", 0.0) or 0.0)
+                    disc = float(it.get("discount_rm", 0.0) or 0.0)
+                    lt = float(it.get("line_total_rm", 0.0) or 0.0)
+                    net_up = round(lt / qty, 2) if (disc > 0 and qty > 0 and lt > 0) else up
+                    hist_rows.append(
+                        {
+                            "Record_ID": next_id,
+                            "Submitted_Date": today_str,
+                            "Outlet": matched_out,
+                            "Payee_Supplier": str(
+                                extracted.get("payee_supplier", "MISSING")
+                            ),
+                            "Item_Description": str(it.get("description", "")),
+                            "Quantity": qty,
+                            "Unit": str(it.get("unit", "unit")),
+                            "Unit_Price_RM": net_up,
+                            "Line_Total_RM": lt,
+                        }
+                    )
+                st.session_state["pending_line_items"][next_id] = hist_rows
+
+                new_sub_rows.append(row_data)
+                current_batch_ids.append(next_id)
+                next_id += 1
+
+            st.session_state["active_batch_ids"] = current_batch_ids
+            st.session_state["hide_pending_queue"] = False
+
+            if new_sub_rows:
+                df_log_updated = pd.concat(
+                    [df_log, pd.DataFrame(new_sub_rows)], ignore_index=True
+                )
+                save_excel_sheets(df_log_updated, df_items)
+
+            for fname, err_msg in failed_files:
+                st.error(f"Could not scan **{fname}**: {err_msg}")
+
+    # --- STEP 2: CURRENT BATCH OR ANY UNGENERATED RECORDS IN LOG ---
+    df_cur, df_items_cur = load_excel_sheets()
+    active_ids = st.session_state.get("active_batch_ids", [])
+
+    if not df_cur.empty:
+        if active_ids:
+            pending_queue = df_cur[
+                df_cur["Record_ID"].isin(active_ids)
+                & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
+            ]
+        elif not st.session_state.get("hide_pending_queue", False):
+            pending_queue = df_cur[
+                df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
+            ]
+        else:
+            pending_queue = pd.DataFrame()
+    else:
+        pending_queue = pd.DataFrame()
+
+    if pending_queue.empty and not df_cur.empty:
+        ungenerated_cnt = int(
+            df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"]).sum()
+        )
+        if ungenerated_cnt > 0:
+            st.markdown("---")
+            if st.button(
+                f"Resume {ungenerated_cnt} Ungenerated / Pending Record(s) from Log",
+                key="resume_pending_btn",
+            ):
+                st.session_state["hide_pending_queue"] = False
+                st.session_state["active_batch_ids"] = (
+                    df_cur[df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])]["Record_ID"]
+                    .astype(int)
+                    .tolist()
+                )
+                st.rerun()
+
+    if not pending_queue.empty:
+        st.markdown("---")
+        h_col1, h_col2 = st.columns([4, 1])
+        h_col1.markdown(
+            f"### Step 2: Pending / Batch Review ({len(pending_queue)} Remaining)"
+        )
+        if h_col2.button("Clear Batch View"):
+            st.session_state["active_batch_ids"] = []
+            st.session_state["hide_pending_queue"] = True
+            st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+            st.rerun()
+
+        st.caption(
+            "Ungenerated scanned items remain saved across refreshes until generated or archived. "
+            "Edit fields below, click **Reject / Archive** on any document to skip, or click **Approve, Generate & Batch-Email All Remaining**."
+        )
+
+        total_remaining = len(pending_queue)
+        top_batch_label = (
+            f"Approve, Generate & Batch-Email All {total_remaining} Remaining Form(s)"
+            if auto_send_email
+            else f"Approve & Generate All {total_remaining} Remaining Form(s)"
+        )
+        if st.button(top_batch_label, type="primary", key="batch_gen_top"):
+            execute_batch_generation_and_email(
+                df_cur,
+                df_items_cur,
+                pending_queue,
+                today_str,
+                default_pay_date,
+                auto_sync_pay_date,
+                auto_send_email,
+                cpanel_host,
+                int(cpanel_port),
+                cpanel_user,
+                cpanel_pass,
+                cpanel_ssl,
+                cpanel_global_cc,
+                save_webmail_sent,
+            )
+
+        for idx, r in pending_queue.iterrows():
+            rid = int(r["Record_ID"])
+            is_rej = r["Status"] == "REJECTED"
+            doc_type_label = str(r.get("Doc_Type", "Invoice")).upper()
+            badge = f"REVIEW NEEDED • {doc_type_label}" if is_rej else f"READY • {doc_type_label}"
+            full_doc_val = float(
+                r.get("Full_Doc_Total_RM") or r.get("Amount_RM") or 0.0
+            )
+            disc_val = float(r.get("Discount_RM") or 0.0)
+            disc_badge = f" (Disc: RM {disc_val:.2f})" if disc_val > 0 else ""
+            header = (
+                f"[{badge}] #{rid}: {r['Filename']} | {r['Payee_Supplier']} | "
+                f"RM {full_doc_val:.2f}{disc_badge}"
+            )
+
+            with st.expander(header, expanded=True):
+                if is_rej:
+                    flag_items = [
+                        f.strip()
+                        for f in str(r["Validation_Flags"]).split(";")
+                        if f.strip()
+                    ]
+                    bullets_md = "\n".join([f"- **{item}**" for item in flag_items])
+                    st.error(f"**Please check before proceeding:**\n{bullets_md}")
+                else:
+                    st.success(
+                        "Passed all critical checks. Ready for batch generation."
+                    )
+
+                soft_note_str = str(r.get("Soft_Notes", "")).strip()
+                if soft_note_str and soft_note_str.lower() != "nan":
+                    note_items = [
+                        n.strip() for n in soft_note_str.split(";") if n.strip()
+                    ]
+                    notes_md = "\n".join([f"- {n}" for n in note_items])
+                    st.info(f"**Audit Notes:**\n{notes_md}")
+
+                disc_caption = f"   |   Discount Detected: **RM {disc_val:.2f}**" if disc_val > 0 else ""
+                st.caption(
+                    f"Engine: **{r.get('Scan_Engine', 'AI')}**   |   "
+                    f"Document Type: **{r.get('Doc_Type', 'Invoice')}**{disc_caption}   |   "
+                    f"Line Items: {r.get('Line_Items_Summary', 'N/A')}"
+                )
+
+                if st.toggle(f"View Original Invoice ({r['Filename']})", key=f"view_inv_{rid}"):
+                    doc_bytes = None
+                    if (
+                        "uploaded_doc_bytes" in st.session_state
+                        and rid in st.session_state["uploaded_doc_bytes"]
+                    ):
+                        _, doc_bytes = st.session_state["uploaded_doc_bytes"][rid]
+                    else:
+                        src_p = ensure_local_file_from_drive(
+                            str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
+                        )
+                        if src_p.exists():
+                            doc_bytes = src_p.read_bytes()
+
+                    if doc_bytes:
+                        render_document_viewer(doc_bytes, str(r["Filename"]), height=560)
+                    else:
+                        st.warning("Original file bytes not found in cache.")
+
+                c1, c2, c3, c4 = st.columns(4)
+                comp_i = (
+                    VALID_COMPANIES.index(r["Paying_Company"])
+                    if r["Paying_Company"] in VALID_COMPANIES
+                    else 0
+                )
+                out_i = (
+                    VALID_OUTLETS.index(r["Outlet"])
+                    if r["Outlet"] in VALID_OUTLETS
+                    else 0
+                )
+                prio_i = (
+                    VALID_PRIORITIES.index(r["Priority"])
+                    if r["Priority"] in VALID_PRIORITIES
+                    else VALID_PRIORITIES.index("15th of the month")
+                )
+
+                new_comp = c1.selectbox(
+                    "Paying Company",
+                    VALID_COMPANIES,
+                    index=comp_i,
+                    key=f"c_{rid}",
+                )
+                new_out = c2.selectbox(
+                    "Outlet",
+                    VALID_OUTLETS,
+                    index=out_i,
+                    key=f"o_{rid}",
+                )
+                new_no = c3.text_input(
+                    "Invoice / Quotation No.",
+                    value=str(r["Doc_No"]),
+                    key=f"n_{rid}",
+                )
+                new_full_total = c4.number_input(
+                    "Full Document Total (RM)",
+                    value=full_doc_val,
+                    key=f"ft_{rid}",
+                )
+
+                allowed_for_sel = get_allowed_outlets_for_company(new_comp)
+                if new_out not in allowed_for_sel:
+                    st.warning(
+                        f"Company-Outlet Mismatch: **{new_comp}** only handles "
+                        f"**{', '.join(allowed_for_sel)}** (currently selected: **{new_out}**)."
+                    )
+
+                p1, p2, p3, p4 = st.columns([1.4, 0.8, 1.1, 1.1])
+                pct_choice = p1.selectbox(
+                    "Proceed Payment %",
+                    PAYMENT_PERCENT_OPTIONS,
+                    index=0,
+                    key=f"pct_sel_{rid}",
+                )
+
+                pct_map = {
+                    "100% (Full Payment)": 100.0,
+                    "50% (Deposit / 1st Tranche)": 50.0,
+                    "40% (Progress Payment)": 40.0,
+                    "30% (Deposit)": 30.0,
+                    "20% (Balance Payment)": 20.0,
+                    "10% (Retention / Final)": 10.0,
+                }
+                if pct_choice == "Custom %":
+                    active_pct = p2.number_input(
+                        "Custom %",
+                        min_value=1.0,
+                        max_value=100.0,
+                        value=50.0,
+                        step=5.0,
+                        key=f"cust_pct_{rid}",
+                    )
+                else:
+                    active_pct = pct_map[pct_choice]
+                    p2.metric("Selected %", f"{active_pct:.0f}%")
+
+                calc_payable = round(new_full_total * (active_pct / 100.0), 2)
+                new_amt = p3.number_input(
+                    "PR Payable Amount (RM)",
+                    value=calc_payable,
+                    key=f"a_{rid}_{active_pct}",
+                )
+                new_prio = p4.selectbox(
+                    "Priority",
+                    VALID_PRIORITIES,
+                    index=prio_i,
+                    key=f"p_{rid}",
+                )
+
+                c5, c6, c8 = st.columns([1.3, 1.0, 2.5])
+                new_payee = c5.text_input(
+                    "Payee / Supplier",
+                    value=str(r["Payee_Supplier"]),
+                    key=f"s_{rid}",
+                )
+                new_date = c6.text_input(
+                    "Doc Date (DD.MM.YYYY)",
+                    value=str(r["Doc_Date"]),
+                    key=f"d_{rid}",
+                )
+
+                base_remark = str(r["Remarks"])
+                if active_pct < 100.0 and f"[{active_pct:.0f}%" not in base_remark:
+                    display_remark = f"[{active_pct:.0f}% PAYMENT of RM {new_full_total:,.2f}] {base_remark}"
+                else:
+                    display_remark = base_remark
+
+                new_rem = c8.text_input(
+                    "Description / Remarks",
+                    value=display_remark,
+                    key=f"r_{rid}_{active_pct}",
+                )
+
+                b1, b2, _ = st.columns([1.8, 1.5, 4])
+                single_btn_txt = (
+                    "Generate & Email This One"
+                    if auto_send_email
+                    else "Generate This One"
+                )
+                if b1.button(single_btn_txt, key=f"gen_{rid}"):
+                    execute_batch_generation_and_email(
+                        df_cur,
+                        df_items_cur,
+                        df_cur.loc[[idx]],
+                        today_str,
+                        default_pay_date,
+                        auto_sync_pay_date,
+                        auto_send_email,
+                        cpanel_host,
+                        int(cpanel_port),
+                        cpanel_user,
+                        cpanel_pass,
+                        cpanel_ssl,
+                        cpanel_global_cc,
+                        save_webmail_sent,
+                    )
+
+                if b2.button(
+                    "Reject / Archive", key=f"rej_{rid}"
+                ):
+                    df_cur.at[idx, "Status"] = "REJECTED (ARCHIVED)"
+                    rem_after_rej = df_cur[
+                        df_cur["Record_ID"].isin(active_ids)
+                        & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
+                    ]
+                    if rem_after_rej.empty:
+                        st.session_state["active_batch_ids"] = []
+                        st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+                    if save_excel_sheets(df_cur, df_items_cur):
+                        st.rerun()
+
+        st.markdown("---")
+        bot_batch_label = (
+            f"Approve, Generate & Batch-Email All {total_remaining} Remaining Form(s)"
+            if auto_send_email
+            else f"Approve & Generate All {total_remaining} Remaining Form(s)"
+        )
+        if st.button(bot_batch_label, type="primary", key="batch_gen_bottom"):
+            execute_batch_generation_and_email(
+                df_cur,
+                df_items_cur,
+                pending_queue,
+                today_str,
+                default_pay_date,
+                auto_sync_pay_date,
+                auto_send_email,
+                cpanel_host,
+                int(cpanel_port),
+                cpanel_user,
+                cpanel_pass,
+                cpanel_ssl,
+                cpanel_global_cc,
+                save_webmail_sent,
+            )
+
+    if st.session_state.get("last_batch_errors"):
+        err_lines = "\n".join([f"- {e}" for e in st.session_state["last_batch_errors"]])
+        st.error(
+            f"**Batch Alert — Some items need attention:**\n{err_lines}\n\n"
+            f"Any generated forms are saved in **Tab 2**. Go to **Tab 2 → Batch Send / Resend Emails to Respective Accounts** to retry failed emails."
+        )
+        st.session_state["last_batch_errors"] = []
+
+    if st.session_state.get("last_email_notices"):
+        for ok, notice_txt in st.session_state["last_email_notices"]:
+            if ok:
+                st.success(f"Email Dispatched — {notice_txt}")
+            else:
+                st.warning(f"Form Generated, Email Not Sent — {notice_txt}")
+        st.session_state["last_email_notices"] = []
+
+# ================= TAB 2: REQUISITION LOG & APPROVAL LISTING =================
+with tab_log:
+    st.subheader("Payment Requisition Log & Management Approval Listing")
+    df_hist, _ = load_excel_sheets()
+
+    if df_hist.empty:
+        st.info("No records yet.")
+    else:
+        f1, f2, f3 = st.columns(3)
+        all_statuses = sorted(df_hist["Status"].dropna().unique().tolist())
+        default_statuses = (
+            ["GENERATED"]
+            if "GENERATED" in all_statuses
+            else all_statuses
+        )
+        sel_status = f1.multiselect(
+            "Filter Status", all_statuses, default=default_statuses
+        )
+        sel_company = f2.multiselect(
+            "Filter Company", sorted(df_hist["Paying_Company"].dropna().unique().tolist())
+        )
+        sub_dates = sorted(
+            [d for d in df_hist["Submitted_Date"].dropna().unique().tolist() if str(d).strip()],
+            reverse=True,
+        )
+        sel_sub_date = f3.multiselect(
+            "Filter Submission Date", sub_dates, default=[today_str] if today_str in sub_dates else []
+        )
+
+        view = df_hist[df_hist["Status"].isin(sel_status)].sort_values(
+            by="Record_ID", ascending=False
+        )
+        if sel_company:
+            view = view[view["Paying_Company"].isin(sel_company)]
+        if sel_sub_date:
+            view = view[view["Submitted_Date"].astype(str).isin(sel_sub_date)]
+
+        st.dataframe(
+            view[
+                [
+                    "Record_ID",
+                    "Status",
+                    "Scan_Engine",
+                    "Email_Status",
+                    "Submitted_Date",
+                    "Doc_Type",
+                    "Doc_Date",
+                    "Paying_Company",
+                    "Outlet",
+                    "Payee_Supplier",
+                    "Doc_No",
+                    "Discount_RM",
+                    "Full_Doc_Total_RM",
+                    "Payment_Pct",
+                    "Amount_RM",
+                    "Priority",
+                    "Requested_Payment_Date",
+                    "Remarks",
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        if not view.empty:
+            with st.expander("Generate / Re-Generate PR Excel Form(s) from Log", expanded=False):
+                regen_map = {
+                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
+                        r["Record_ID"]
+                    )
+                    for _, r in view.iterrows()
+                }
+                chosen_regen = st.multiselect(
+                    "Select Record(s) to Generate or Re-Generate PR Form (.xlsx)",
+                    options=list(regen_map.keys()),
+                )
+                send_on_regen = st.checkbox(
+                    "Also Send / Resend Email to Respective Accounts after Generating",
+                    value=False,
+                    key="send_on_regen_chk",
+                )
+                if st.button(
+                    f"Generate / Re-Generate {len(chosen_regen)} Form(s)",
+                    key="tab2_regen_btn",
+                    disabled=not chosen_regen,
+                ):
+                    _, df_items_tmp = load_excel_sheets()
+                    regen_records = []
+                    for lbl in chosen_regen:
+                        rid = regen_map[lbl]
+                        t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                        row_dict = df_hist.loc[t_idx].to_dict()
+                        if not _clean_cell_str(row_dict.get("Submitted_Date")):
+                            df_hist.at[t_idx, "Submitted_Date"] = today_str
+                            row_dict["Submitted_Date"] = today_str
+                        if not _clean_cell_str(row_dict.get("Requested_Payment_Date")):
+                            df_hist.at[t_idx, "Requested_Payment_Date"] = default_pay_date
+                            row_dict["Requested_Payment_Date"] = default_pay_date
+                        new_xlsx = generate_pr_excel(row_dict)
+                        df_hist.at[t_idx, "Status"] = "GENERATED"
+                        df_hist.at[t_idx, "Excel_Form_File"] = new_xlsx
+                        regen_records.append(df_hist.loc[t_idx].to_dict())
+
+                    if send_on_regen and regen_records:
+                        routing_map = load_email_routing()
+                        batch_res = send_batch_prs_via_cpanel_smtp(
+                            cpanel_host,
+                            int(cpanel_port),
+                            cpanel_user,
+                            cpanel_pass,
+                            cpanel_ssl,
+                            regen_records,
+                            routing_map,
+                            cpanel_global_cc,
+                            save_webmail_sent,
+                        )
+                        for rec in regen_records:
+                            rid = int(rec["Record_ID"])
+                            ok, msg = batch_res.get(rid, (False, "Not processed"))
+                            t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                            df_hist.at[t_idx, "Email_Status"] = (
+                                f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                            )
+
+                    if save_excel_sheets(df_hist, df_items_tmp):
+                        st.success(
+                            f"Generated/re-generated {len(chosen_regen)} PR form(s)."
+                        )
+                        st.rerun()
+
+        gen_forms = view[view["Status"] == "GENERATED"]
+        if not gen_forms.empty:
+            with st.expander("Batch Send / Resend Emails to Respective Accounts", expanded=False):
+                rec_map = {
+                    f"#{int(r['Record_ID'])} — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f} [{r.get('Email_Status', '')}]": int(
+                        r["Record_ID"]
+                    )
+                    for _, r in gen_forms.iterrows()
+                }
+                unsent_defaults = [
+                    lbl
+                    for lbl, rid in rec_map.items()
+                    if not str(
+                        gen_forms[gen_forms["Record_ID"] == rid]["Email_Status"].iloc[0]
+                    ).startswith("SENT")
+                ]
+                chosen_labels = st.multiselect(
+                    "Select Generated Requisition(s) to Batch-Send (grouped automatically by Company/Accounts PIC)",
+                    options=list(rec_map.keys()),
+                    default=unsent_defaults if unsent_defaults else list(rec_map.keys())[:1],
+                )
+                if st.button(
+                    f"Batch-Send {len(chosen_labels)} Selected Form(s) to Respective Accounts",
+                    key="batch_resend_email_btn",
+                    disabled=not chosen_labels,
+                ):
+                    routing_map = load_email_routing()
+                    selected_ids = [rec_map[lbl] for lbl in chosen_labels]
+                    target_records = [
+                        df_hist[df_hist["Record_ID"] == rid].iloc[0].to_dict()
+                        for rid in selected_ids
+                    ]
+                    batch_res = send_batch_prs_via_cpanel_smtp(
+                        cpanel_host,
+                        int(cpanel_port),
+                        cpanel_user,
+                        cpanel_pass,
+                        cpanel_ssl,
+                        target_records,
+                        routing_map,
+                        cpanel_global_cc,
+                        save_webmail_sent,
+                    )
+                    _, df_items_tmp = load_excel_sheets()
+                    for rid, (ok, msg) in batch_res.items():
+                        t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                        df_hist.at[t_idx, "Email_Status"] = (
+                            f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                        )
+                        if ok:
+                            st.success(f"#{rid}: {msg}")
+                        else:
+                            st.error(f"#{rid}: {msg}")
+                    save_excel_sheets(df_hist, df_items_tmp)
+
+        with st.expander("View Saved Invoice / Source Document", expanded=False):
+            record_options = [
+                f"#{int(r['Record_ID'])} — {r['Payee_Supplier']} ({r['Doc_No']}) | {r['Filename']}"
+                for _, r in view.iterrows()
+            ]
+            if record_options:
+                chosen_rec = st.selectbox("Select Record to View Invoice", record_options)
+                chosen_id = int(chosen_rec.split("—")[0].replace("#", "").strip())
+                rec_row = view[view["Record_ID"] == chosen_id].iloc[0]
+                src_path = ensure_local_file_from_drive(
+                    str(rec_row.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
+                )
+                if src_path.exists():
+                    render_document_viewer(src_path.read_bytes(), str(rec_row["Filename"]), height=600)
+                else:
+                    st.info("Source invoice file was not archived for this older record.")
+
+        st.markdown("---")
+        st.markdown("### Management Payment Approval Listing")
+
+        if not view.empty:
+            batch_desc = (
+                ", ".join(sel_sub_date)
+                if sel_sub_date
+                else f"All Filtered Records ({datetime.now().strftime('%d.%m.%Y')})"
+            )
+            approval_xlsx_bytes = build_approval_listing_excel(
+                view, default_requester, default_approver, batch_desc
+            )
+
+            dl1, dl2, dl3 = st.columns(3)
+            dl1.download_button(
+                label=f"Download Approval Listing (.XLSX — {len(view)} items)",
+                data=approval_xlsx_bytes,
+                file_name=f"Payment_Approval_Listing_{datetime.now().strftime('%Y%m%d')}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+            )
+
+            if not gen_forms.empty:
+                zip_buf = io.BytesIO()
+                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for _, row in gen_forms.iterrows():
+                        fp = ensure_local_file_from_drive(
+                            str(row["Excel_Form_File"]), OUTPUT_DIR.name
+                        )
+                        if fp.exists():
+                            zf.write(fp, arcname=fp.name)
+                dl2.download_button(
+                    label=f"Download All {len(gen_forms)} Requisition Forms (.ZIP)",
+                    data=zip_buf.getvalue(),
+                    file_name=f"Parenthood_PR_Forms_{datetime.now().strftime('%Y%m%d')}.zip",
+                    mime="application/zip",
+                )
+
+            if LOG_EXCEL_FILE.exists():
+                with open(LOG_EXCEL_FILE, "rb") as f_log:
+                    dl3.download_button(
+                        label="Download Full Submission Log (.XLSX)",
+                        data=f_log.read(),
+                        file_name=f"My_Submission_Log_{datetime.now().strftime('%Y%m%d')}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+
+            with st.expander("Preview & Copy Text Summary (Company, Payee, Amount, Description)", expanded=True):
+                summary_text = build_approval_text_summary(view, batch_desc)
+                st.code(summary_text, language=None)
+
+            if not gen_forms.empty:
+                st.markdown("### Individual Requisition Forms")
+                for _, row in gen_forms.head(20).iterrows():
+                    fp = ensure_local_file_from_drive(
+                        str(row["Excel_Form_File"]), OUTPUT_DIR.name
+                    )
+                    if fp.exists():
+                        with open(fp, "rb") as f_pr:
+                            st.download_button(
+                                label=f"Download {fp.name} (RM {float(row['Amount_RM']):.2f})",
+                                data=f_pr.read(),
+                                file_name=fp.name,
+                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                key=f"dl_{row['Record_ID']}",
+                            )
+
+# ================= TAB 3: ITEM PRICE BENCHMARK HISTORY =================
+with tab_prices:
+    st.subheader("Approved Unit Price History (Used for Overprice Detection)")
+    _, df_prices = load_excel_sheets()
+    if df_prices.empty:
+        st.info("Line items will appear here once you confirm and generate forms.")
+    else:
+        search_item = st.text_input(
+            "Search past item price (e.g., RCCB, CAT6, LED, Chemical wash)"
+        )
+        p_view = df_prices.sort_values(by="Record_ID", ascending=False)
+        if search_item:
+            p_view = p_view[
+                p_view["Item_Description"]
+                .astype(str)
+                .str.contains(search_item, case=False, na=False)
+            ]
+        st.dataframe(p_view, use_container_width=True, hide_index=True)
+
+# ================= TAB 4: ACCOUNTS EMAIL ROUTING =================
+with tab_routing:
+    st.subheader("Company to Accounts PIC Email Routing")
+    st.caption(
+        "Assign the Accounts PIC email address for each Parenthood company (separate multiple emails with commas). Saved automatically to `Accounts_Email_Routing.json`."
+    )
+    routing_data = load_email_routing()
+    updated_routing = {}
+
+    for i, comp in enumerate(VALID_COMPANIES):
+        allowed_str = ", ".join(get_allowed_outlets_for_company(comp))
+        c_name, c_to, c_cc = st.columns([1.8, 1.6, 1.4])
+        c_name.markdown(f"**{comp}**\n\n_{allowed_str}_")
+        to_val = c_to.text_input(
+            "Accounts PIC Email (To)",
+            value=routing_data.get(comp, {}).get("to", ""),
+            key=f"route_to_{i}",
+            placeholder="accounts@theparenthood.com.my",
+        )
+        cc_val = c_cc.text_input(
+            "CC Email (Optional)",
+            value=routing_data.get(comp, {}).get("cc", ""),
+            key=f"route_cc_{i}",
+            placeholder="finance@theparenthood.com.my",
+        )
+        updated_routing[comp] = {"to": to_val.strip(), "cc": cc_val.strip()}
+
+    if st.button("Save Accounts Email Routing", type="primary"):
+        save_email_routing(updated_routing)
+        st.success("Saved Accounts email routing rules.")

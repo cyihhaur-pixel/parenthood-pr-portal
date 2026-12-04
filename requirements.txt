@@ -1,0 +1,8 @@
+streamlit
+openpyxl
+pandas
+google-genai
+pillow
+pypdf
+google-api-python-client
+google-auth
