@@ -602,7 +602,7 @@ def send_batch_prs_via_cpanel_smtp(
                 f"{urgent_plain_banner}"
                 f"Note: This email was generated automatically and the PR form was filled automatically based on invoice details (still under testing). "
                 f"Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). "
-                f"If there is any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and kindly acknowledge upon receipt.\n\n"
+                f"If there are any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and kindly acknowledge upon receipt.\n\n"
                 f"Please find attached {len(comp_rows)} Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for {comp} (please note this is a payment requisition submission, **NOT a final payment approval**):\n\n"
                 + "\n\n".join(plain_blocks)
                 + f"\n\n========================================\n"
@@ -631,7 +631,7 @@ def send_batch_prs_via_cpanel_smtp(
     <p>Dear Accounts Team,</p>
     {urgent_html_banner}
     <p style="background:#F4F6F8; border-left:4px solid #455A64; padding:10px 14px; color:#333333;">
-      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on invoice details</strong> (still under testing). Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). If there is any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
+      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on invoice details</strong> (still under testing). Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). If there are any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
     </p>
     <p>Please find attached <strong>{len(comp_rows)}</strong> Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for <strong>{html.escape(comp)}</strong> (<em>please note this is a payment requisition submission, <strong>NOT a final payment approval</strong></em>):</p>
     {''.join(html_blocks)}
