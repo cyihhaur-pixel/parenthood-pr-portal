@@ -1488,7 +1488,7 @@ def generate_pr_excel(row_dict: dict) -> str:
     ws = wb["Requisition Form"]
 
     req_by = _clean_cell_str(row_dict.get("Requested_By")) or "Chan Yih Haur"
-    app_by = _clean_cell_str(row_dict.get("Approved_By")) or "DAN YAP"
+    app_by = _clean_cell_str(row_dict.get("Approved_By")) or "DAN YAP / JOE SYA"
     fill_date = (
         _clean_cell_str(row_dict.get("Submitted_Date"))
         or datetime.now().strftime("%d.%m.%Y")
@@ -2285,7 +2285,7 @@ groq_api_key = st.sidebar.text_input(
     type="password",
 )
 default_requester = st.sidebar.text_input("Requested By", value="Chan Yih Haur")
-default_approver = st.sidebar.text_input("Authorized / Approved By", value="DAN YAP")
+default_approver = st.sidebar.text_input("Authorized / Approved By", value="DAN YAP / JOE SYA")
 
 DEFAULT_PRIORITY, AUTO_NEXT_PAY_DATE = get_next_payment_cycle()
 default_pay_date = st.sidebar.text_input(
