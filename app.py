@@ -28,15 +28,6 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-try:
-    from google.oauth2 import service_account
-    from googleapiclient.discovery import build
-    from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
-
-    GDRIVE_LIB_AVAILABLE = True
-except ImportError:
-    GDRIVE_LIB_AVAILABLE = False
-
 # ================= CONFIGURATION =================
 TEMPLATE_FILE = "The Parenthood Payment Requisition Form_V5.xlsx"
 SIGNATURE_IMG_FILE = Path("signature.png")
@@ -70,92 +61,73 @@ def get_secret_val(key: str, default: str = "") -> str:
     return os.getenv(key, default)
 
 
+def get_gdrive_webhook_url() -> str:
+    return get_secret_val("GDRIVE_WEBHOOK_URL", "").strip()
+
+
 @st.cache_resource
 def get_gdrive_client():
-    """Returns (drive_service, root_folder_id) when configured in st.secrets, else (None, None)."""
-    if not GDRIVE_LIB_AVAILABLE:
-        return None, None
-    try:
-        folder_id = str(st.secrets.get("GDRIVE_FOLDER_ID", "")).strip()
-        if not folder_id or "gdrive_service_account" not in st.secrets:
-            return None, None
-        sa_info = dict(st.secrets["gdrive_service_account"])
-        creds = service_account.Credentials.from_service_account_info(
-            sa_info, scopes=["https://www.googleapis.com/auth/drive"]
-        )
-        service = build("drive", "v3", credentials=creds, cache_discovery=False)
-        return service, folder_id
-    except Exception:
-        return None, None
-
-
-def gdrive_get_or_create_subfolder(service, parent_id: str, subfolder_name: str) -> str:
-    q = (
-        f"'{parent_id}' in parents and name = '{subfolder_name}' "
-        f"and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-    )
-    res = service.files().list(q=q, fields="files(id)").execute().get("files", [])
-    if res:
-        return res[0]["id"]
-    meta = {
-        "name": subfolder_name,
-        "mimeType": "application/vnd.google-apps.folder",
-        "parents": [parent_id],
-    }
-    created = service.files().create(body=meta, fields="id").execute()
-    return created["id"]
+    """Returns ('webhook', url) when GDRIVE_WEBHOOK_URL is configured, else (None, None)."""
+    url = get_gdrive_webhook_url()
+    if url:
+        return "webhook", url
+    return None, None
 
 
 def gdrive_upload_file(local_path: Path, subfolder: str = ""):
-    service, root_id = get_gdrive_client()
-    if not service or not root_id or not local_path.exists():
+    url = get_gdrive_webhook_url()
+    if not url or not local_path.exists():
         return
     try:
-        target_parent = (
-            gdrive_get_or_create_subfolder(service, root_id, subfolder)
-            if subfolder
-            else root_id
+        payload = json.dumps(
+            {
+                "action": "upload",
+                "filename": local_path.name,
+                "subfolder": subfolder,
+                "base64": base64.b64encode(local_path.read_bytes()).decode("utf-8"),
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
         )
-        q = (
-            f"'{target_parent}' in parents and name = '{local_path.name}' "
-            f"and trashed = false"
-        )
-        existing = service.files().list(q=q, fields="files(id)").execute().get("files", [])
-        media = MediaFileUpload(str(local_path), resumable=False)
-        if existing:
-            service.files().update(fileId=existing[0]["id"], media_body=media).execute()
-        else:
-            meta = {"name": local_path.name, "parents": [target_parent]}
-            service.files().create(body=meta, media_body=media, fields="id").execute()
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            if not res.get("ok"):
+                st.toast(
+                    f"Drive sync failed ({local_path.name}): {res.get('error', 'Unknown error')}"
+                )
     except Exception as e:
         st.toast(f"Drive sync failed ({local_path.name}): {e}")
 
 
 def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") -> bool:
-    service, root_id = get_gdrive_client()
-    if not service or not root_id:
+    url = get_gdrive_webhook_url()
+    if not url:
         return False
     try:
-        target_parent = (
-            gdrive_get_or_create_subfolder(service, root_id, subfolder)
-            if subfolder
-            else root_id
+        payload = json.dumps(
+            {
+                "action": "download",
+                "filename": filename,
+                "subfolder": subfolder,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
         )
-        q = (
-            f"'{target_parent}' in parents and name = '{filename}' "
-            f"and trashed = false"
-        )
-        files = service.files().list(q=q, fields="files(id)").execute().get("files", [])
-        if not files:
-            return False
-        req = service.files().get_media(fileId=files[0]["id"])
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        with io.FileIO(str(dest_path), "wb") as fh:
-            downloader = MediaIoBaseDownload(fh, req)
-            done = False
-            while not done:
-                _, done = downloader.next_chunk()
-        return True
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            if not res.get("ok") or not res.get("base64"):
+                return False
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_bytes(base64.b64decode(res["base64"]))
+            return True
     except Exception:
         return False
 
@@ -451,12 +423,6 @@ def send_batch_prs_via_cpanel_smtp(
     global_cc: str = "",
     save_to_sent_folder: bool = True,
 ) -> dict[int, tuple[bool, str]]:
-    """
-    Groups records by Paying Company so each Accounts PIC receives ONE consolidated
-    auto-generated email (plain-text + HTML with red Urgent highlighting) with all PR forms
-    (.xlsx) + supporting invoices attached, requests receipt acknowledgement, and logs a
-    copy in cPanel Webmail Sent folder.
-    """
     results: dict[int, tuple[bool, str]] = {}
     if not records_list:
         return results
@@ -2150,7 +2116,6 @@ def execute_batch_generation_and_email(
     cpanel_global_cc: str,
     save_webmail_sent: bool,
 ):
-    """Commits user edits, generates PR Excel forms safely, dispatches grouped emails, and prompts on any failure."""
     df_cur = normalize_log_dtypes(df_cur)
     routing_map = load_email_routing()
     new_hist_rows = []
@@ -2915,9 +2880,7 @@ with tab_upload:
                         save_webmail_sent,
                     )
 
-                if b2.button(
-                    "Reject / Archive", key=f"rej_{rid}"
-                ):
+                if b2.button("Reject / Archive", key=f"rej_{rid}"):
                     df_cur.at[idx, "Status"] = "REJECTED (ARCHIVED)"
                     rem_after_rej = df_cur[
                         df_cur["Record_ID"].isin(active_ids)
