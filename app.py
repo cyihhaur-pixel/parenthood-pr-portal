@@ -127,8 +127,8 @@ def gdrive_upload_file(local_path: Path, subfolder: str = ""):
         else:
             meta = {"name": local_path.name, "parents": [target_parent]}
             service.files().create(body=meta, media_body=media, fields="id").execute()
-    except Exception:
-        pass
+    except Exception as e:
+        st.toast(f"Drive sync failed ({local_path.name}): {e}")
 
 
 def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") -> bool:
