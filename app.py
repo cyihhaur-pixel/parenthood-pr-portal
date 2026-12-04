@@ -12,11 +12,12 @@ import time
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import format_datetime, make_msgid
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
@@ -46,9 +47,18 @@ UPLOAD_ARCHIVE_DIR = Path("Uploaded_Invoices")
 OUTPUT_DIR.mkdir(exist_ok=True)
 UPLOAD_ARCHIVE_DIR.mkdir(exist_ok=True)
 MAX_PARALLEL_SCANS = 6
+MY_TZ = ZoneInfo("Asia/Kuala_Lumpur")
 # =================================================
 
 st.set_page_config(page_title="The Parenthood — Payment Requisition Portal", layout="wide")
+
+
+def now_my() -> datetime:
+    """Returns current Malaysia local time (UTC+8)."""
+    try:
+        return datetime.now(MY_TZ)
+    except Exception:
+        return datetime.now(timezone(timedelta(hours=8)))
 
 
 def get_secret_val(key: str, default: str = "") -> str:
@@ -386,7 +396,7 @@ def save_copy_to_cpanel_sent_folder(
             imap.login(smtp_user.strip(), smtp_pass)
             for folder_name in ["INBOX.Sent", "Sent", "Sent Items", "Sent Messages"]:
                 typ, _ = imap.append(
-                    folder_name, flags, imaplib.Time2Internaldate(time.time()), raw_msg_bytes
+                    folder_name, flags, imaplib.Time2Internaldate(now_my().timestamp()), raw_msg_bytes
                 )
                 if typ == "OK":
                     return True
@@ -480,7 +490,8 @@ def send_batch_prs_via_cpanel_smtp(
                 results[int(r["Record_ID"])] = (False, f"SMTP Error: {conn_err}")
         return results
 
-    sent_timestamp = datetime.now().strftime("%d.%m.%Y %H:%M")
+    current_my_dt = now_my()
+    sent_timestamp = current_my_dt.strftime("%d.%m.%Y %H:%M")
 
     try:
         for comp, comp_rows in grouped_by_company.items():
@@ -519,7 +530,7 @@ def send_batch_prs_via_cpanel_smtp(
             msg["To"] = ", ".join(to_list)
             if cc_list:
                 msg["Cc"] = ", ".join(dict.fromkeys(cc_list))
-            msg["Date"] = formatdate(localtime=True)
+            msg["Date"] = format_datetime(current_my_dt)
             msg["Message-ID"] = make_msgid(
                 domain=sender_addr.split("@")[-1] if "@" in sender_addr else "theparenthood.com.my"
             )
@@ -547,7 +558,7 @@ def send_batch_prs_via_cpanel_smtp(
                 )
 
                 prio_plain = (
-                    f"URGENT / IMPORTANT (Target Payment Date: {pay_dt_str})"
+                    f"URGENT / IMPORTANT (Expected Payment Date: {pay_dt_str})"
                     if is_urgent_item
                     else f"{prio_str} (Target Payment Date: {pay_dt_str})"
                 )
@@ -566,7 +577,7 @@ def send_batch_prs_via_cpanel_smtp(
                 )
 
                 cycle_html = (
-                    f'<span style="color:#D32F2F; font-weight:bold;">URGENT &bull; IMPORTANT (Target Payment Date: {html.escape(pay_dt_str)})</span>'
+                    f'<span style="color:#D32F2F; font-weight:bold;">URGENT &bull; IMPORTANT (Expected Payment Date: {html.escape(pay_dt_str)})</span>'
                     if is_urgent_item
                     else f"{html.escape(prio_str)} (Target Payment Date: {html.escape(pay_dt_str)})"
                 )
@@ -602,14 +613,14 @@ def send_batch_prs_via_cpanel_smtp(
                 f"{urgent_plain_banner}"
                 f"Note: This email was generated automatically and the PR form was filled automatically based on invoice details (still under testing). "
                 f"Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). "
-                f"If there are any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and kindly acknowledge upon receipt.\n\n"
+                f"If there are any errors, kindly contact me directly. If you require any supporting documents, please reply to this email, and kindly acknowledge upon receipt.\n\n"
                 f"Please find attached {len(comp_rows)} Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for {comp} (please note this is a payment requisition submission, **NOT a final payment approval**):\n\n"
                 + "\n\n".join(plain_blocks)
                 + f"\n\n========================================\n"
                 f"Total Requisitions : {len(comp_rows)} item(s)\n"
                 f"Total Payable      : RM {total_batch_amt:,.2f}\n"
                 f"Submitted By       : {req_by}\n"
-                f"Dispatched At      : {sent_timestamp}\n"
+                f"Dispatched At      : {sent_timestamp} (MYT)\n"
                 f"========================================\n\n"
                 f"Best regards,\n"
                 f"{req_by}\n"
@@ -631,7 +642,7 @@ def send_batch_prs_via_cpanel_smtp(
     <p>Dear Accounts Team,</p>
     {urgent_html_banner}
     <p style="background:#F4F6F8; border-left:4px solid #455A64; padding:10px 14px; color:#333333;">
-      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on invoice details</strong> (still under testing). Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). If there are any error, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
+      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on invoice details</strong> (still under testing). Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). If there are any errors, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
     </p>
     <p>Please find attached <strong>{len(comp_rows)}</strong> Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for <strong>{html.escape(comp)}</strong> (<em>please note this is a payment requisition submission, <strong>NOT a final payment approval</strong></em>):</p>
     {''.join(html_blocks)}
@@ -639,7 +650,7 @@ def send_batch_prs_via_cpanel_smtp(
       <tr><td style="padding:5px 8px; color:#555;">Total Requisitions:</td><td style="padding:5px 8px; font-weight:bold;">{len(comp_rows)} item(s)</td></tr>
       <tr><td style="padding:5px 8px; color:#555;">Total Payable:</td><td style="padding:5px 8px; font-weight:bold;">RM {total_batch_amt:,.2f}</td></tr>
       <tr><td style="padding:5px 8px; color:#555;">Submitted By:</td><td style="padding:5px 8px;">{html.escape(req_by)}</td></tr>
-      <tr><td style="padding:5px 8px; color:#555;">Dispatched At:</td><td style="padding:5px 8px;">{html.escape(sent_timestamp)}</td></tr>
+      <tr><td style="padding:5px 8px; color:#555;">Dispatched At:</td><td style="padding:5px 8px;">{html.escape(sent_timestamp)} (MYT)</td></tr>
     </table>
     <p style="margin-top:18px;">Best regards,<br><strong>{html.escape(req_by)}</strong></p>
   </body>
@@ -689,7 +700,7 @@ def send_batch_prs_via_cpanel_smtp(
                     )
                 imap_tag = " + Saved to Webmail Sent" if saved_imap else ""
                 imp_tag = " [IMPORTANT/URGENT]" if has_urgent else ""
-                ok_msg = f"Sent at {sent_timestamp} to {', '.join(to_list)}{imp_tag}{imap_tag}"
+                ok_msg = f"Sent at {sent_timestamp} (MYT) to {', '.join(to_list)}{imp_tag}{imap_tag}"
                 for r in comp_rows:
                     results[int(r["Record_ID"])] = (True, ok_msg)
             except Exception as send_err:
@@ -724,7 +735,7 @@ def render_document_viewer(file_bytes: bytes, filename: str, height: int = 560):
 
 
 def get_next_payment_cycle(ref_date: datetime | None = None) -> tuple[str, str]:
-    dt = ref_date or datetime.now()
+    dt = ref_date or now_my()
     if dt.day <= 15:
         pay_dt = dt.replace(day=15)
     else:
@@ -735,7 +746,7 @@ def get_next_payment_cycle(ref_date: datetime | None = None) -> tuple[str, str]:
 
 
 def calc_date_for_priority(priority_val: str, fallback_date: str) -> str:
-    dt = datetime.now()
+    dt = now_my()
     if priority_val == "Urgent":
         return dt.strftime("%d.%m.%Y")
 
@@ -755,6 +766,16 @@ def calc_date_for_priority(priority_val: str, fallback_date: str) -> str:
         next_year = dt.year if dt.month < 12 else dt.year + 1
         pay_dt = dt.replace(year=next_year, month=next_month, day=target_day)
     return pay_dt.strftime("%d.%m.%Y")
+
+
+def parse_dd_mm_yyyy_to_date(date_str: str):
+    clean = _clean_cell_str(date_str)
+    if clean:
+        try:
+            return datetime.strptime(re.sub(r"[/\-]", ".", clean), "%d.%m.%Y").date()
+        except ValueError:
+            pass
+    return now_my().date()
 
 
 def clean_description_text(desc: str) -> str:
@@ -1395,9 +1416,9 @@ def run_full_validation(
     else:
         try:
             clean_d = re.sub(r"[/\-]", ".", norm_date)
-            parsed_dt = datetime.strptime(clean_d, "%d.%m.%Y")
+            parsed_dt = datetime.strptime(clean_d, "%d.%m.%Y").replace(tzinfo=MY_TZ)
             norm_date = clean_d
-            today = datetime.now()
+            today = now_my()
             if parsed_dt > today + timedelta(days=2):
                 hard_blockers.append(f"Future Date Detected ({norm_date}) — verify document date")
             elif (today - parsed_dt).days > max_age_days:
@@ -1491,7 +1512,7 @@ def generate_pr_excel(row_dict: dict) -> str:
     app_by = _clean_cell_str(row_dict.get("Approved_By")) or "DAN YAP / JOE SYA"
     fill_date = (
         _clean_cell_str(row_dict.get("Submitted_Date"))
-        or datetime.now().strftime("%d.%m.%Y")
+        or now_my().strftime("%d.%m.%Y")
     )
 
     ws["B10"] = _clean_cell_str(row_dict.get("Doc_Date"))
@@ -1579,7 +1600,7 @@ def generate_pr_excel(row_dict: dict) -> str:
     safe_inv = "".join(
         c for c in _clean_cell_str(row_dict.get("Doc_No")) if c.isalnum() or c in ("-", "_")
     ).strip()
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts = now_my().strftime("%Y%m%d_%H%M%S")
     out_path = (
         OUTPUT_DIR / f"PR_{row_dict['Record_ID']}_{ts}_{safe_payee}_{safe_inv}.xlsx"
     )
@@ -1614,7 +1635,7 @@ def build_approval_listing_excel(
     ws["A1"] = "PAYMENT REQUISITION APPROVAL LISTING"
     ws["A1"].font = font_title
     ws["A2"] = (
-        f"Batch / Filter: {batch_label}   |   Date: {datetime.now().strftime('%d.%m.%Y')}   |   Total Items: {len(df_records)}"
+        f"Batch / Filter: {batch_label}   |   Date: {now_my().strftime('%d.%m.%Y')}   |   Total Items: {len(df_records)}"
     )
     ws["A2"].font = font_sub
 
@@ -1715,7 +1736,7 @@ def build_approval_listing_excel(
     ws.cell(row=sig_start + 4, column=2, value=f"Name: {requester}").font = font_bold
     ws.cell(row=sig_start + 4, column=7, value=f"Name: {approver}").font = font_bold
 
-    ws.cell(row=sig_start + 5, column=2, value=f"Date: {datetime.now().strftime('%d.%m.%Y')}").font = font_body
+    ws.cell(row=sig_start + 5, column=2, value=f"Date: {now_my().strftime('%d.%m.%Y')}").font = font_body
     ws.cell(row=sig_start + 5, column=7, value="Date:").font = font_body
 
     col_widths = {
@@ -2180,11 +2201,17 @@ def execute_batch_generation_and_email(
             default_rem = base_remark
         ed_rem = st.session_state.get(f"r_{rid}_{active_pct}", default_rem)
 
-        final_pay_date = (
-            calc_date_for_priority(ed_prio, default_pay_date)
-            if auto_sync_pay_date
-            else default_pay_date
-        )
+        if ed_prio == "Urgent" and f"urg_dt_{rid}" in st.session_state:
+            urg_picked = st.session_state[f"urg_dt_{rid}"]
+            final_pay_date = (
+                urg_picked.strftime("%d.%m.%Y")
+                if hasattr(urg_picked, "strftime")
+                else str(urg_picked)
+            )
+        elif auto_sync_pay_date:
+            final_pay_date = calc_date_for_priority(ed_prio, default_pay_date)
+        else:
+            final_pay_date = default_pay_date
 
         df_cur.at[idx, "Paying_Company"] = str(ed_comp)
         df_cur.at[idx, "Outlet"] = str(ed_out)
@@ -2356,9 +2383,10 @@ if gdrive_srv and gdrive_fid:
 else:
     st.sidebar.warning("Google Drive Cloud Sync: Not configured (local storage only)")
 
-today_str = datetime.now().strftime("%d.%m.%Y")
+current_my_now = now_my()
+today_str = current_my_now.strftime("%d.%m.%Y")
 st.sidebar.info(
-    f"Today's Submission Date: **{today_str}**\n\n"
+    f"Malaysia Time (MYT): **{current_my_now.strftime('%d.%m.%Y %H:%M')}**\n\n"
     f"Default Cycle: **{DEFAULT_PRIORITY}** ({default_pay_date})"
 )
 
@@ -2824,6 +2852,21 @@ with tab_upload:
                     key=f"p_{rid}",
                 )
 
+                if new_prio == "Urgent":
+                    u1, u2 = st.columns([1.3, 3.2])
+                    default_urg_date = parse_dd_mm_yyyy_to_date(
+                        str(r.get("Requested_Payment_Date", ""))
+                    )
+                    picked_urg_dt = u1.date_input(
+                        "Expected Payment Date (Urgent)",
+                        value=default_urg_date,
+                        format="DD/MM/YYYY",
+                        key=f"urg_dt_{rid}",
+                    )
+                    u2.info(
+                        f"Urgent payment will be scheduled for **{picked_urg_dt.strftime('%d.%m.%Y')}** on the PR form and email."
+                    )
+
                 c5, c6, c8 = st.columns([1.3, 1.0, 2.5])
                 new_payee = c5.text_input(
                     "Payee / Supplier",
@@ -3135,7 +3178,7 @@ with tab_log:
             batch_desc = (
                 ", ".join(sel_sub_date)
                 if sel_sub_date
-                else f"All Filtered Records ({datetime.now().strftime('%d.%m.%Y')})"
+                else f"All Filtered Records ({now_my().strftime('%d.%m.%Y')})"
             )
             approval_xlsx_bytes = build_approval_listing_excel(
                 view, default_requester, default_approver, batch_desc
@@ -3145,7 +3188,7 @@ with tab_log:
             dl1.download_button(
                 label=f"Download Approval Listing (.XLSX — {len(view)} items)",
                 data=approval_xlsx_bytes,
-                file_name=f"Payment_Approval_Listing_{datetime.now().strftime('%Y%m%d')}.xlsx",
+                file_name=f"Payment_Approval_Listing_{now_my().strftime('%Y%m%d')}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 type="primary",
             )
@@ -3162,7 +3205,7 @@ with tab_log:
                 dl2.download_button(
                     label=f"Download All {len(gen_forms)} Requisition Forms (.ZIP)",
                     data=zip_buf.getvalue(),
-                    file_name=f"Parenthood_PR_Forms_{datetime.now().strftime('%Y%m%d')}.zip",
+                    file_name=f"Parenthood_PR_Forms_{now_my().strftime('%Y%m%d')}.zip",
                     mime="application/zip",
                 )
 
@@ -3171,7 +3214,7 @@ with tab_log:
                     dl3.download_button(
                         label="Download Full Submission Log (.XLSX)",
                         data=f_log.read(),
-                        file_name=f"My_Submission_Log_{datetime.now().strftime('%Y%m%d')}.xlsx",
+                        file_name=f"My_Submission_Log_{now_my().strftime('%Y%m%d')}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     )
 
