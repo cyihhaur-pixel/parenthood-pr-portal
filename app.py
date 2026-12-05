@@ -1587,9 +1587,11 @@ def build_approval_listing_excel(
     font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
     font_body = Font(name="Calibri", size=10, color="000000")
     font_bold = Font(name="Calibri", size=10, bold=True, color="000000")
+    font_urgent = Font(name="Calibri", size=10, bold=True, color="B71C1C")
 
     fill_hdr = PatternFill(start_color="1F1F1F", end_color="1F1F1F", fill_type="solid")
     fill_total = PatternFill(start_color="EDEDED", end_color="EDEDED", fill_type="solid")
+    fill_urgent = PatternFill(start_color="FFEBEE", end_color="FFEBEE", fill_type="solid")
 
     thin = Side(border_style="thin", color="888888")
     double_bottom = Side(border_style="double", color="000000")
@@ -1598,12 +1600,23 @@ def build_approval_listing_excel(
     border_cell = Border(left=thin, right=thin, top=thin, bottom=thin)
     border_total = Border(left=thin, right=thin, top=top_thin, bottom=double_bottom)
 
+    urgent_mask = (
+        df_records["Priority"].astype(str).str.strip().str.lower() == "urgent"
+    )
+    urgent_count = int(urgent_mask.sum())
+    urgent_total = float(df_records.loc[urgent_mask, "Amount_RM"].fillna(0.0).sum())
+    urgent_sub_txt = (
+        f"   |   URGENT ITEMS: {urgent_count} (RM {urgent_total:,.2f})"
+        if urgent_count > 0
+        else ""
+    )
+
     ws["A1"] = "PAYMENT REQUISITION APPROVAL LISTING"
     ws["A1"].font = font_title
     ws["A2"] = (
-        f"Batch / Filter: {batch_label}   |   Date: {now_my().strftime('%d.%m.%Y')}   |   Total Items: {len(df_records)}"
+        f"Batch / Filter: {batch_label}   |   Date: {now_my().strftime('%d.%m.%Y')}   |   Total Items: {len(df_records)}{urgent_sub_txt}"
     )
-    ws["A2"].font = font_sub
+    ws["A2"].font = font_urgent if urgent_count > 0 else font_sub
 
     headers = [
         "No.",
@@ -1615,7 +1628,7 @@ def build_approval_listing_excel(
         "Description",
         "Payment %",
         "Amount (RM)",
-        "Payment Cycle",
+        "Payment Cycle / Due",
         "Approval Status",
     ]
     header_row = 4
@@ -1639,6 +1652,15 @@ def build_approval_listing_excel(
     for seq_no, (_, r) in enumerate(sorted_df.iterrows(), start=1):
         pct_val = float(r.get("Payment_Pct") or 100.0)
         amt_val = float(r.get("Amount_RM") or 0.0)
+        prio_str = _clean_cell_str(r.get("Priority"))
+        pay_dt_str = _clean_cell_str(r.get("Requested_Payment_Date"))
+        is_urg = prio_str.lower() == "urgent"
+        cycle_display = (
+            f"URGENT (Pay: {pay_dt_str})"
+            if is_urg and pay_dt_str
+            else ("URGENT" if is_urg else (f"{prio_str} ({pay_dt_str})" if pay_dt_str else prio_str))
+        )
+
         vals = [
             seq_no,
             str(r.get("Paying_Company", "")),
@@ -1649,21 +1671,23 @@ def build_approval_listing_excel(
             str(r.get("Remarks", "")),
             f"{pct_val:.0f}%",
             amt_val,
-            str(r.get("Priority", "")),
+            cycle_display,
             "[   ] Approved   [   ] Hold",
         ]
         for col_idx, val in enumerate(vals, start=1):
             c = ws.cell(row=curr_row, column=col_idx, value=val)
-            c.font = font_body
+            c.font = font_urgent if (is_urg and col_idx in (9, 10)) else font_body
+            if is_urg:
+                c.fill = fill_urgent
             c.border = border_cell
             if col_idx == 9:
                 c.number_format = "#,##0.00"
                 c.alignment = Alignment(horizontal="right", vertical="center")
             elif col_idx in (1, 6, 8, 10, 11):
-                c.alignment = Alignment(horizontal="center", vertical="center")
+                c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             else:
                 c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-        ws.row_dimensions[curr_row].height = 22
+        ws.row_dimensions[curr_row].height = 24 if is_urg else 22
         curr_row += 1
 
     total_row = curr_row
@@ -1715,7 +1739,7 @@ def build_approval_listing_excel(
         7: 42,
         8: 11,
         9: 16,
-        10: 18,
+        10: 24,
         11: 22,
     }
     for col_idx, width in col_widths.items():
@@ -1738,11 +1762,22 @@ def build_approval_text_summary(df_records: pd.DataFrame, batch_label: str) -> s
         by=["Paying_Company", "Outlet", "Record_ID"], ascending=[True, True, True]
     )
     grand_total = float(sorted_df["Amount_RM"].fillna(0.0).sum())
+    urgent_mask = (
+        sorted_df["Priority"].astype(str).str.strip().str.lower() == "urgent"
+    )
+    urgent_count = int(urgent_mask.sum())
+    urgent_total = float(sorted_df.loc[urgent_mask, "Amount_RM"].fillna(0.0).sum())
+
     lines = [
         f"*PAYMENT REQUISITION APPROVAL LISTING ({batch_label})*",
         f"Total Items: {len(sorted_df)} | Grand Total: *RM {grand_total:,.2f}*",
-        "----------------------------------------",
     ]
+    if urgent_count > 0:
+        lines.append(
+            f"*URGENT PAYMENTS: {urgent_count} item(s) — Subtotal RM {urgent_total:,.2f}*"
+        )
+    lines.append("----------------------------------------")
+
     seq = 1
     for comp, grp in sorted_df.groupby("Paying_Company", sort=False):
         comp_sum = float(grp["Amount_RM"].fillna(0.0).sum())
@@ -1751,9 +1786,16 @@ def build_approval_text_summary(df_records: pd.DataFrame, batch_label: str) -> s
             amt = float(r.get("Amount_RM") or 0.0)
             pct = float(r.get("Payment_Pct") or 100.0)
             pct_str = f" [{pct:.0f}%]" if pct < 100.0 else ""
+            prio_str = _clean_cell_str(r.get("Priority"))
+            pay_dt_str = _clean_cell_str(r.get("Requested_Payment_Date"))
+            urg_tag = (
+                f" *[URGENT — Pay by {pay_dt_str}]*"
+                if prio_str.lower() == "urgent"
+                else ""
+            )
             lines.append(
                 f"{seq}. {r.get('Payee_Supplier', '')} ({r.get('Outlet', '')}) — "
-                f"*RM {amt:,.2f}*{pct_str} | {r.get('Remarks', '')} ({r.get('Doc_No', '')})"
+                f"*RM {amt:,.2f}*{pct_str}{urg_tag} | {r.get('Remarks', '')} ({r.get('Doc_No', '')})"
             )
             seq += 1
 
@@ -2940,6 +2982,12 @@ with tab_log:
     if df_hist.empty:
         st.info("No records yet.")
     else:
+        smart_query = st.text_input(
+            "Smart Search (any keyword: supplier, invoice no., outlet, company, description, amount, urgent, date...)",
+            placeholder="e.g. Toppen urgent   |   IV26043   |   RCCB   |   1500",
+            key="tab2_smart_search",
+        )
+
         f1, f2, f3 = st.columns(3)
         all_statuses = sorted(df_hist["Status"].dropna().unique().tolist())
         default_statuses = (
@@ -2961,13 +3009,52 @@ with tab_log:
             "Filter Submission Date", sub_dates, default=[today_str] if today_str in sub_dates else []
         )
 
-        view = df_hist[df_hist["Status"].isin(sel_status)].sort_values(
-            by="Record_ID", ascending=False
-        )
+        view = df_hist.sort_values(by="Record_ID", ascending=False)
+        if sel_status:
+            view = view[view["Status"].isin(sel_status)]
         if sel_company:
             view = view[view["Paying_Company"].isin(sel_company)]
         if sel_sub_date:
             view = view[view["Submitted_Date"].astype(str).isin(sel_sub_date)]
+
+        if smart_query.strip():
+            tokens = [t.lower() for t in smart_query.strip().split() if t]
+            searchable_cols = [
+                "Record_ID",
+                "Status",
+                "Scan_Engine",
+                "Email_Status",
+                "Validation_Flags",
+                "Soft_Notes",
+                "Filename",
+                "Doc_Type",
+                "Doc_Date",
+                "Submitted_Date",
+                "Paying_Company",
+                "Outlet",
+                "Payee_Supplier",
+                "Doc_No",
+                "Amount_RM",
+                "Full_Doc_Total_RM",
+                "Priority",
+                "Requested_Payment_Date",
+                "Requested_By",
+                "Approved_By",
+                "Remarks",
+                "Line_Items_Summary",
+            ]
+            existing_search_cols = [c for c in searchable_cols if c in view.columns]
+            combined_blob = (
+                view[existing_search_cols]
+                .astype(str)
+                .agg(" ".join, axis=1)
+                .str.lower()
+            )
+            mask = pd.Series(True, index=view.index)
+            for tok in tokens:
+                mask = mask & combined_blob.str.contains(re.escape(tok), na=False)
+            view = view[mask]
+            st.caption(f"Smart Search matched **{len(view)}** record(s) for `{smart_query.strip()}`.")
 
         st.dataframe(
             view[
