@@ -1769,38 +1769,37 @@ def build_approval_text_summary(df_records: pd.DataFrame, batch_label: str) -> s
     urgent_total = float(sorted_df.loc[urgent_mask, "Amount_RM"].fillna(0.0).sum())
 
     lines = [
-        f"*PAYMENT REQUISITION APPROVAL LISTING ({batch_label})*",
-        f"Total Items: {len(sorted_df)} | Grand Total: *RM {grand_total:,.2f}*",
+        f"PAYMENT REQUISITION APPROVAL LISTING ({batch_label})",
+        f"Items: {len(sorted_df)} | Grand Total: RM {grand_total:,.2f}",
     ]
     if urgent_count > 0:
-        lines.append(
-            f"*URGENT PAYMENTS: {urgent_count} item(s) — Subtotal RM {urgent_total:,.2f}*"
-        )
-    lines.append("----------------------------------------")
+        lines.append(f"URGENT: {urgent_count} item(s) | RM {urgent_total:,.2f}")
+    lines.append("------------------------------------")
 
     seq = 1
     for comp, grp in sorted_df.groupby("Paying_Company", sort=False):
         comp_sum = float(grp["Amount_RM"].fillna(0.0).sum())
-        lines.append(f"\n*{comp}* (Subtotal: RM {comp_sum:,.2f})")
+        lines.append(f"\n[{comp} — RM {comp_sum:,.2f}]")
         for _, r in grp.iterrows():
             amt = float(r.get("Amount_RM") or 0.0)
             pct = float(r.get("Payment_Pct") or 100.0)
-            pct_str = f" [{pct:.0f}%]" if pct < 100.0 else ""
+            pct_str = f" ({pct:.0f}%)" if pct < 100.0 else ""
             prio_str = _clean_cell_str(r.get("Priority"))
             pay_dt_str = _clean_cell_str(r.get("Requested_Payment_Date"))
-            urg_tag = (
-                f" *[URGENT — Pay by {pay_dt_str}]*"
+            urg_part = (
+                f" | URGENT (Pay: {pay_dt_str})"
                 if prio_str.lower() == "urgent"
                 else ""
             )
             lines.append(
-                f"{seq}. {r.get('Payee_Supplier', '')} ({r.get('Outlet', '')}) — "
-                f"*RM {amt:,.2f}*{pct_str}{urg_tag} | {r.get('Remarks', '')} ({r.get('Doc_No', '')})"
+                f"\n{seq}. {r.get('Payee_Supplier', '')} ({r.get('Outlet', '')})\n"
+                f"   RM {amt:,.2f}{pct_str}{urg_part}\n"
+                f"   {r.get('Remarks', '')} ({r.get('Doc_No', '')})"
             )
             seq += 1
 
-    lines.append("\n----------------------------------------")
-    lines.append(f"*GRAND TOTAL: RM {grand_total:,.2f}*")
+    lines.append("\n------------------------------------")
+    lines.append(f"GRAND TOTAL: RM {grand_total:,.2f}")
     return "\n".join(lines)
 
 
