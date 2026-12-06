@@ -133,7 +133,10 @@ def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") ->
 
 
 def ensure_local_file_from_drive(local_path_str: str, subfolder: str) -> Path:
-    p = Path(str(local_path_str))
+    clean_str = _clean_cell_str(local_path_str)
+    if not clean_str:
+        return Path("__NO_FILE__")
+    p = Path(clean_str)
     if p.exists():
         return p
     if p.name:
@@ -522,6 +525,7 @@ def send_batch_prs_via_cpanel_smtp(
                     "duplicate" in str(r.get("Remarks", "")).lower()
                     or "duplicate" in str(r.get("Validation_Flags", "")).lower()
                 )
+                has_src_doc = bool(_clean_cell_str(r.get("Source_File_Path")))
 
                 prio_plain = (
                     f"URGENT / IMPORTANT (Expected Payment Date: {pay_dt_str})"
@@ -533,19 +537,30 @@ def send_batch_prs_via_cpanel_smtp(
                     if is_dup_item
                     else ""
                 )
+                no_doc_plain = (
+                    "\n   Attachment: PR Form only (Petty Cash / Manual Claim — no supplier invoice attached)."
+                    if not has_src_doc
+                    else ""
+                )
                 plain_blocks.append(
                     f"{idx_no}. Outlet   : {r.get('Outlet', '')}\n"
                     f"   Payee    : {r.get('Payee_Supplier', '')}\n"
                     f"   Doc No.  : {r.get('Doc_No', '')} (Dated: {r.get('Doc_Date', '')})\n"
                     f"   Amount   : RM {amt:,.2f}{pct_txt}\n"
                     f"   Cycle    : {prio_plain}\n"
-                    f"   Details  : {r.get('Remarks', '')}{dup_plain}"
+                    f"   Details  : {r.get('Remarks', '')}{no_doc_plain}{dup_plain}"
                 )
 
                 cycle_html = (
                     f'<span style="color:#D32F2F; font-weight:bold;">URGENT &bull; IMPORTANT (Expected Payment Date: {html.escape(pay_dt_str)})</span>'
                     if is_urgent_item
                     else f"{html.escape(prio_str)} (Target Payment Date: {html.escape(pay_dt_str)})"
+                )
+                no_doc_html_row = (
+                    '<tr><td style="padding-right:12px; color:#555;">Supporting:</td>'
+                    '<td style="color:#455A64; font-style:italic;">PR Form only (Petty Cash / Manual Claim — no supplier invoice attached).</td></tr>'
+                    if not has_src_doc
+                    else ""
                 )
                 dup_html_row = (
                     '<tr><td style="padding-right:12px; color:#B71C1C; font-weight:bold;">Alert:</td>'
@@ -564,6 +579,7 @@ def send_batch_prs_via_cpanel_smtp(
                     f'<tr><td style="padding-right:12px; color:#555;">Amount:</td><td><strong>RM {amt:,.2f}</strong>{html.escape(pct_txt)}</td></tr>'
                     f'<tr><td style="padding-right:12px; color:#555;">Cycle:</td><td>{cycle_html}</td></tr>'
                     f'<tr><td style="padding-right:12px; color:#555;">Details:</td><td>{html.escape(str(r.get("Remarks", "")))}</td></tr>'
+                    f'{no_doc_html_row}'
                     f'{dup_html_row}'
                     f'</table>'
                     f'</div>'
@@ -577,10 +593,10 @@ def send_batch_prs_via_cpanel_smtp(
             plain_body = (
                 f"Dear Accounts Team,\n\n"
                 f"{urgent_plain_banner}"
-                f"Note: This email was generated automatically and the PR form was filled automatically based on invoice details (still under testing). "
-                f"Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). "
+                f"Note: This email was generated automatically and the PR form was filled automatically based on requisition details (still under testing). "
+                f"Submissions have gone through initial verification (company/outlet mapping, calculation, and duplicate checks). "
                 f"If there are any errors, kindly contact me directly. If you require any supporting documents, please reply to this email, and kindly acknowledge upon receipt.\n\n"
-                f"Please find attached {len(comp_rows)} Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for {comp} (please note this is a payment requisition submission, **NOT a final payment approval**):\n\n"
+                f"Please find attached {len(comp_rows)} Payment Requisition Form(s) (.xlsx) and any available supporting document(s) for {comp} (please note this is a payment requisition submission, **NOT a final payment approval**):\n\n"
                 + "\n\n".join(plain_blocks)
                 + f"\n\n========================================\n"
                 f"Total Requisitions : {len(comp_rows)} item(s)\n"
@@ -608,9 +624,9 @@ def send_batch_prs_via_cpanel_smtp(
     <p>Dear Accounts Team,</p>
     {urgent_html_banner}
     <p style="background:#F4F6F8; border-left:4px solid #455A64; padding:10px 14px; color:#333333;">
-      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on invoice details</strong> (still under testing). Supporting documents have gone through initial scanning and verification (company/outlet mapping, calculation, and duplicate checks). If there are any errors, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
+      <strong>Note:</strong> This email was generated automatically and the <strong>PR form was filled automatically based on requisition details</strong> (still under testing). Submissions have gone through initial verification (company/outlet mapping, calculation, and duplicate checks). If there are any errors, kindly contact me directly. If you require any supporting documents, please reply to this email, and <strong>kindly acknowledge upon receipt.</strong>
     </p>
-    <p>Please find attached <strong>{len(comp_rows)}</strong> Payment Requisition Form(s) (.xlsx) and supporting supplier/vendor/contractor document(s) for <strong>{html.escape(comp)}</strong> (<em>please note this is a payment requisition submission, <strong>NOT a final payment approval</strong></em>):</p>
+    <p>Please find attached <strong>{len(comp_rows)}</strong> Payment Requisition Form(s) (.xlsx) and any available supporting document(s) for <strong>{html.escape(comp)}</strong> (<em>please note this is a payment requisition submission, <strong>NOT a final payment approval</strong></em>):</p>
     {''.join(html_blocks)}
     <table style="border-collapse:collapse; margin-top:14px; border-top:2px solid #222; border-bottom:2px solid #222; width:100%; max-width:520px; font-size:13px;">
       <tr><td style="padding:5px 8px; color:#555;">Total Requisitions:</td><td style="padding:5px 8px; font-weight:bold;">{len(comp_rows)} item(s)</td></tr>
@@ -636,26 +652,28 @@ def send_batch_prs_via_cpanel_smtp(
                         filename=pr_path.name,
                     )
 
-                src_path = ensure_local_file_from_drive(
-                    str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
-                )
-                if src_path.exists():
-                    ext = src_path.suffix.lower()
-                    if ext == ".pdf":
-                        m_type, s_type = "application", "pdf"
-                    elif ext in (".jpg", ".jpeg"):
-                        m_type, s_type = "image", "jpeg"
-                    elif ext == ".png":
-                        m_type, s_type = "image", "png"
-                    else:
-                        m_type, s_type = "application", "octet-stream"
-                    clean_attach_name = str(r.get("Filename") or src_path.name)
-                    msg.add_attachment(
-                        src_path.read_bytes(),
-                        maintype=m_type,
-                        subtype=s_type,
-                        filename=clean_attach_name,
+                raw_src = _clean_cell_str(r.get("Source_File_Path"))
+                if raw_src:
+                    src_path = ensure_local_file_from_drive(
+                        raw_src, UPLOAD_ARCHIVE_DIR.name
                     )
+                    if src_path.exists():
+                        ext = src_path.suffix.lower()
+                        if ext == ".pdf":
+                            m_type, s_type = "application", "pdf"
+                        elif ext in (".jpg", ".jpeg"):
+                            m_type, s_type = "image", "jpeg"
+                        elif ext == ".png":
+                            m_type, s_type = "image", "png"
+                        else:
+                            m_type, s_type = "application", "octet-stream"
+                        clean_attach_name = str(r.get("Filename") or src_path.name)
+                        msg.add_attachment(
+                            src_path.read_bytes(),
+                            maintype=m_type,
+                            subtype=s_type,
+                            filename=clean_attach_name,
+                        )
 
             try:
                 server.send_message(msg)
@@ -2628,6 +2646,190 @@ with tab_upload:
             for fname, err_msg in failed_files:
                 st.error(f"Could not scan **{fname}**: {err_msg}")
 
+    # --- PETTY CASH / NO-INVOICE REQUISITION (MANUAL ENTRY) ---
+    with st.expander("Create Petty Cash / No-Invoice Requisition (No File Upload)", expanded=False):
+        st.caption(
+            "Use this for petty cash claims or reimbursements with no supplier invoice. "
+            "Generates the PR Excel form and emails Accounts with **only the PR Excel form attached**."
+        )
+        mc1, mc2, mc3 = st.columns([1.4, 1.2, 1.2])
+        pc_comp = mc1.selectbox(
+            "Paying Company",
+            VALID_COMPANIES,
+            index=0,
+            key="pc_comp",
+        )
+        pc_out = mc2.selectbox(
+            "Outlet",
+            VALID_OUTLETS,
+            index=0,
+            key="pc_out",
+        )
+        pc_payee = mc3.text_input(
+            "Payee / Claimant Name",
+            value=default_requester,
+            key="pc_payee",
+        )
+
+        pc_allowed = get_allowed_outlets_for_company(pc_comp)
+        if pc_out not in pc_allowed:
+            st.warning(
+                f"Company-Outlet Mismatch: **{pc_comp}** only handles "
+                f"**{', '.join(pc_allowed)}** (currently selected: **{pc_out}**)."
+            )
+
+        mc4, mc5, mc6, mc7 = st.columns([1.1, 1.0, 1.0, 1.2])
+        default_pc_ref = f"PC-{now_my().strftime('%Y%m%d')}-01"
+        pc_doc_no = mc4.text_input(
+            "Claim / Reference No.",
+            value=default_pc_ref,
+            key="pc_doc_no",
+        )
+        pc_doc_date = mc5.text_input(
+            "Claim Date (DD.MM.YYYY)",
+            value=today_str,
+            key="pc_doc_date",
+        )
+        pc_amount = mc6.number_input(
+            "Amount (RM)",
+            min_value=0.0,
+            value=0.0,
+            step=10.0,
+            key="pc_amount",
+        )
+        pc_prio = mc7.selectbox(
+            "Priority",
+            VALID_PRIORITIES,
+            index=VALID_PRIORITIES.index("15th of the month"),
+            key="pc_prio",
+        )
+
+        if pc_prio == "Urgent":
+            pu1, pu2 = st.columns([1.3, 3.2])
+            pc_urg_dt = pu1.date_input(
+                "Expected Payment Date (Urgent)",
+                value=now_my().date(),
+                format="DD/MM/YYYY",
+                key="pc_urg_dt",
+            )
+            pu2.info(
+                f"Urgent petty cash reimbursement will be scheduled for **{pc_urg_dt.strftime('%d.%m.%Y')}** on the PR form and email."
+            )
+
+        pc_remarks = st.text_input(
+            "Description / Remarks",
+            placeholder="e.g. Petty cash reimbursement for outlet maintenance materials",
+            key="pc_remarks",
+        )
+
+        pc_btn_label = (
+            "Generate & Email Petty Cash Requisition"
+            if auto_send_email
+            else "Generate Petty Cash Requisition"
+        )
+        if st.button(pc_btn_label, type="primary", key="create_pc_btn"):
+            if not Path(TEMPLATE_FILE).exists():
+                st.error(f"Template '{TEMPLATE_FILE}' not found in the application folder.")
+            elif not _clean_cell_str(pc_payee):
+                st.error("Enter Payee / Claimant Name first.")
+            elif not _clean_cell_str(pc_doc_no):
+                st.error("Enter Claim / Reference No. first.")
+            elif float(pc_amount) <= 0:
+                st.error("Enter an Amount greater than RM 0.00.")
+            elif not _clean_cell_str(pc_remarks):
+                st.error("Enter Description / Remarks first.")
+            else:
+                df_log_pc, df_items_pc = load_excel_sheets()
+                new_pc_id = (
+                    int(df_log_pc["Record_ID"].max()) + 1 if not df_log_pc.empty else 1
+                )
+
+                if pc_prio == "Urgent" and "pc_urg_dt" in st.session_state:
+                    picked_dt = st.session_state["pc_urg_dt"]
+                    pc_pay_date = (
+                        picked_dt.strftime("%d.%m.%Y")
+                        if hasattr(picked_dt, "strftime")
+                        else str(picked_dt)
+                    )
+                elif auto_sync_pay_date:
+                    pc_pay_date = calc_date_for_priority(pc_prio, default_pay_date)
+                else:
+                    pc_pay_date = default_pay_date
+
+                pc_row = {
+                    "Record_ID": new_pc_id,
+                    "Submitted_Date": today_str,
+                    "Status": "GENERATED",
+                    "Scan_Engine": "Manual (No Invoice)",
+                    "Email_Status": "PENDING",
+                    "Validation_Flags": "Passed all checks (Petty Cash / No Invoice)",
+                    "Soft_Notes": "No supplier invoice attached (Petty Cash / Manual Claim)",
+                    "Filename": "No Invoice (Petty Cash)",
+                    "Source_File_Path": "",
+                    "Doc_Type": "Petty Cash / Manual Claim",
+                    "Doc_Date": _clean_cell_str(pc_doc_date),
+                    "Paying_Company": pc_comp,
+                    "Outlet": pc_out,
+                    "Payee_Supplier": _clean_cell_str(pc_payee),
+                    "Doc_No": _clean_cell_str(pc_doc_no),
+                    "Subtotal_RM": float(pc_amount),
+                    "Discount_RM": 0.0,
+                    "Tax_RM": 0.0,
+                    "Full_Doc_Total_RM": float(pc_amount),
+                    "Payment_Pct": 100.0,
+                    "Amount_RM": float(pc_amount),
+                    "Priority": pc_prio,
+                    "Requested_Payment_Date": pc_pay_date,
+                    "Requested_By": default_requester,
+                    "Approved_By": default_approver,
+                    "Remarks": _clean_cell_str(pc_remarks),
+                    "Line_Items_Summary": _clean_cell_str(pc_remarks),
+                    "Excel_Form_File": "",
+                }
+
+                try:
+                    pc_excel_path = generate_pr_excel(pc_row)
+                    pc_row["Excel_Form_File"] = str(pc_excel_path)
+
+                    email_notices_pc = []
+                    batch_errors_pc = []
+                    if auto_send_email:
+                        routing_map = load_email_routing()
+                        res_map = send_batch_prs_via_cpanel_smtp(
+                            cpanel_host,
+                            int(cpanel_port),
+                            cpanel_user,
+                            cpanel_pass,
+                            cpanel_ssl,
+                            [pc_row],
+                            routing_map,
+                            cpanel_global_cc,
+                            save_webmail_sent,
+                        )
+                        ok, msg = res_map.get(new_pc_id, (False, "Not processed"))
+                        pc_row["Email_Status"] = (
+                            f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                        )
+                        email_notices_pc.append(
+                            (ok, f"#{new_pc_id} [{pc_comp}] ({pc_payee}): {msg}")
+                        )
+                        if not ok:
+                            batch_errors_pc.append(
+                                f"#{new_pc_id} [{pc_comp}] ({pc_payee}): Email failed — {msg}"
+                            )
+                    else:
+                        pc_row["Email_Status"] = "SKIPPED"
+
+                    df_log_pc_updated = normalize_log_dtypes(
+                        pd.concat([df_log_pc, pd.DataFrame([pc_row])], ignore_index=True)
+                    )
+                    if save_excel_sheets(df_log_pc_updated, df_items_pc):
+                        st.session_state["last_email_notices"] = email_notices_pc
+                        st.session_state["last_batch_errors"] = batch_errors_pc
+                        st.rerun()
+                except Exception as pc_err:
+                    st.error(f"Could not generate petty cash PR form: {pc_err}")
+
     # --- STEP 2: CURRENT BATCH OR ANY UNGENERATED RECORDS IN LOG ---
     df_cur, df_items_cur = load_excel_sheets()
     active_ids = st.session_state.get("active_batch_ids", [])
@@ -3212,13 +3414,16 @@ with tab_log:
                 chosen_rec = st.selectbox("Select Record to View Invoice", record_options)
                 chosen_id = int(chosen_rec.split("—")[0].replace("#", "").strip())
                 rec_row = view[view["Record_ID"] == chosen_id].iloc[0]
-                src_path = ensure_local_file_from_drive(
-                    str(rec_row.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
+                raw_src = _clean_cell_str(rec_row.get("Source_File_Path"))
+                src_path = (
+                    ensure_local_file_from_drive(raw_src, UPLOAD_ARCHIVE_DIR.name)
+                    if raw_src
+                    else Path("__NO_FILE__")
                 )
                 if src_path.exists():
                     render_document_viewer(src_path.read_bytes(), str(rec_row["Filename"]), height=600)
                 else:
-                    st.info("Source invoice file was not archived for this older record.")
+                    st.info("No source invoice file attached for this record.")
 
         st.markdown("---")
         st.markdown("### Management Payment Approval Listing")
