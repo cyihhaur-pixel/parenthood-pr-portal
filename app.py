@@ -167,7 +167,7 @@ def load_template_dropdowns(template_path: str):
                 "Parenthood KBM Sdn Bhd",
             ],
             [
-                "Headquaters",
+                "Headquarters",
                 "Sunway Putra",
                 "Sunway Pyramid",
                 "Melawati Mall",
@@ -203,7 +203,7 @@ def load_template_dropdowns(template_path: str):
 VALID_COMPANIES, VALID_OUTLETS, VALID_PRIORITIES = load_template_dropdowns(TEMPLATE_FILE)
 
 COMPANY_ALLOWED_OUTLET_TOKENS = {
-    "VENTURE": ["Headquaters"],
+    "VENTURE": ["Headquarters"],
     "CT": ["Central I-City"],
     "MM": ["Melawati Mall"],
     "PLAYGROUND": ["Sunway Pyramid", "Sunway Putra"],
@@ -893,8 +893,8 @@ def parse_filename_clues(filename: str) -> tuple[str | None, str | None]:
         ("ICITY", "Central I-City"),
         ("PUTRA", "Sunway Putra"),
         ("PYRAMID", "Sunway Pyramid"),
-        ("PUCHONG", "Headquaters"),
-        ("HQ", "Headquaters"),
+        ("PUCHONG", "Headquarters"),
+        ("HQ", "Headquarters"),
     ]
     for kw, out in outlet_keywords:
         if re.search(rf"(?<![A-Z]){re.escape(kw)}(?![A-Z])", fn) or kw in fn:
@@ -2057,7 +2057,7 @@ def scan_single_file_worker(
         f"Valid Paying Companies: {valid_companies}\n"
         f"Valid Outlets: {valid_outlets}\n"
         f"STRICT COMPANY <-> OUTLET OWNERSHIP MAP:\n"
-        f"- Parenthood Venture Sdn Bhd -> Headquaters ONLY\n"
+        f"- Parenthood Venture Sdn Bhd -> Headquarters ONLY\n"
         f"- Parenthood CT Sdn Bhd -> Central I-City ONLY\n"
         f"- Parenthood MM Sdn Bhd -> Melawati Mall ONLY\n"
         f"- Parenthood Playground Sdn Bhd -> Sunway Pyramid, Sunway Putra ONLY\n"
