@@ -58,7 +58,7 @@ def inject_refined_css():
         """
         <style>
         .block-container {
-            padding-top: 1.35rem !important;
+            padding-top: 3.6rem !important;
             padding-bottom: 2.75rem !important;
             max-width: 1180px;
         }
@@ -68,6 +68,7 @@ def inject_refined_css():
             padding: 15px 18px;
             border-radius: 10px;
             border: 1px solid #1E293B;
+            margin-top: 4px;
             margin-bottom: 16px;
             width: 100%;
             box-sizing: border-box;
