@@ -65,27 +65,35 @@ def inject_refined_css():
         .portal-header {
             background: #0F172A;
             color: #F8FAFC;
-            padding: 18px 22px;
+            padding: 15px 18px;
             border-radius: 10px;
             border: 1px solid #1E293B;
             margin-bottom: 16px;
+            width: 100%;
+            box-sizing: border-box;
             display: flex;
             flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
+        }
+        .portal-header > div:first-child {
+            min-width: 0;
+            flex: 1 1 240px;
         }
         .portal-title {
-            font-size: 1.32rem;
+            font-size: 1.15rem;
             font-weight: 700;
             letter-spacing: -0.015em;
+            line-height: 1.3;
             color: #FFFFFF;
             margin: 0;
         }
         .portal-subtitle {
-            font-size: 0.84rem;
+            font-size: 0.82rem;
+            line-height: 1.35;
             color: #94A3B8;
-            margin-top: 2px;
+            margin-top: 3px;
         }
         .portal-meta {
             display: flex;
