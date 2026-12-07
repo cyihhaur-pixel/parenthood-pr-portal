@@ -65,7 +65,7 @@ def inject_refined_css():
         .portal-header {
             background: #0F172A;
             color: #F8FAFC;
-            padding: 15px 18px;
+            padding: 16px 20px;
             border-radius: 10px;
             border: 1px solid #1E293B;
             margin-top: 4px;
@@ -297,9 +297,10 @@ def ensure_local_file_from_drive(local_path_str: str, subfolder: str) -> Path:
 
 if "gdrive_initial_sync_done" not in st.session_state:
     st.session_state["gdrive_initial_sync_done"] = True
-    gdrive_download_file(LOG_EXCEL_FILE.name, LOG_EXCEL_FILE)
-    gdrive_download_file(ROUTING_CONFIG_FILE.name, ROUTING_CONFIG_FILE)
-    gdrive_download_file(PETTY_CASH_EXCEL_FILE.name, PETTY_CASH_EXCEL_FILE)
+    with st.spinner("Syncing workspace registers..."):
+        gdrive_download_file(LOG_EXCEL_FILE.name, LOG_EXCEL_FILE)
+        gdrive_download_file(ROUTING_CONFIG_FILE.name, ROUTING_CONFIG_FILE)
+        gdrive_download_file(PETTY_CASH_EXCEL_FILE.name, PETTY_CASH_EXCEL_FILE)
 
 
 @st.cache_data
@@ -531,7 +532,8 @@ def normalize_log_dtypes(df_sub: pd.DataFrame) -> pd.DataFrame:
     return df_out
 
 
-def load_email_routing() -> dict:
+@st.cache_data(ttl=30, show_spinner=False)
+def _cached_read_routing_json() -> dict:
     default_test_to = get_secret_val(
         "TEST_ACCOUNT_EMAIL",
         get_secret_val("CPANEL_EMAIL_USER", "yih.haur@theparenthood.com.my"),
@@ -557,11 +559,17 @@ def load_email_routing() -> dict:
     return default_map
 
 
+def load_email_routing() -> dict:
+    cached = _cached_read_routing_json()
+    return {k: dict(v) for k, v in cached.items()}
+
+
 def save_email_routing(routing_dict: dict):
     ROUTING_CONFIG_FILE.write_text(
         json.dumps(routing_dict, indent=2), encoding="utf-8"
     )
     gdrive_upload_file(ROUTING_CONFIG_FILE)
+    _cached_read_routing_json.clear()
 
 
 def save_copy_to_cpanel_sent_folder(
@@ -1223,7 +1231,8 @@ def detect_non_invoice_clues(filename: str, raw_text: str = "") -> list[str]:
     return alerts
 
 
-def load_excel_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
+@st.cache_data(ttl=20, show_spinner=False)
+def _cached_read_log_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
     if not LOG_EXCEL_FILE.exists():
         gdrive_download_file(LOG_EXCEL_FILE.name, LOG_EXCEL_FILE)
     if LOG_EXCEL_FILE.exists():
@@ -1254,6 +1263,11 @@ def load_excel_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
     return normalize_log_dtypes(pd.DataFrame(columns=LOG_COLUMNS)), pd.DataFrame(columns=ITEM_HISTORY_COLS)
 
 
+def load_excel_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
+    df_sub, df_items = _cached_read_log_sheets()
+    return df_sub.copy(), df_items.copy()
+
+
 def save_excel_sheets(df_sub: pd.DataFrame, df_items: pd.DataFrame) -> bool:
     try:
         df_clean = normalize_log_dtypes(df_sub)
@@ -1265,6 +1279,7 @@ def save_excel_sheets(df_sub: pd.DataFrame, df_items: pd.DataFrame) -> bool:
             df_clean.to_excel(writer, sheet_name="Submissions", index=False)
             df_items.to_excel(writer, sheet_name="Item_Price_History", index=False)
         gdrive_upload_file(LOG_EXCEL_FILE)
+        _cached_read_log_sheets.clear()
         return True
     except PermissionError:
         st.error(
@@ -1881,7 +1896,8 @@ def generate_pr_excel(row_dict: dict, sync_drive: bool = True) -> str:
 
 
 # ================= PETTY CASH & CLAIM TRACKER HELPERS =================
-def load_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
+@st.cache_data(ttl=20, show_spinner=False)
+def _cached_read_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
     if not PETTY_CASH_EXCEL_FILE.exists():
         gdrive_download_file(PETTY_CASH_EXCEL_FILE.name, PETTY_CASH_EXCEL_FILE)
     if PETTY_CASH_EXCEL_FILE.exists():
@@ -1932,12 +1948,18 @@ def load_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
     return df_funds, df_entries
 
 
+def load_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
+    df_funds, df_entries = _cached_read_petty_cash_sheets()
+    return df_funds.copy(), df_entries.copy()
+
+
 def save_petty_cash_sheets(df_funds: pd.DataFrame, df_entries: pd.DataFrame) -> bool:
     try:
         with pd.ExcelWriter(PETTY_CASH_EXCEL_FILE, engine="openpyxl", mode="w") as writer:
             df_funds.to_excel(writer, sheet_name="Funds", index=False)
             df_entries.to_excel(writer, sheet_name="Entries", index=False)
         gdrive_upload_file(PETTY_CASH_EXCEL_FILE)
+        _cached_read_petty_cash_sheets.clear()
         return True
     except PermissionError:
         st.error(f"Cannot save '{PETTY_CASH_EXCEL_FILE}' because it is open in Excel.")
@@ -2907,14 +2929,15 @@ if st.sidebar.button("Verify SMTP Connection", use_container_width=True):
     if not cpanel_host or not cpanel_user or not cpanel_pass:
         st.sidebar.error("Enter SMTP Host, Sender Email, and Password first.")
     else:
-        try:
-            srv, used_port = open_cpanel_smtp_connection(
-                cpanel_host, int(cpanel_port), cpanel_user, cpanel_pass, cpanel_ssl
-            )
-            srv.quit()
-            st.sidebar.success(f"Connected (Port {used_port}).")
-        except Exception as smtp_err:
-            st.sidebar.error(f"Connection failed: {smtp_err}")
+        with st.sidebar.status("Testing SMTP connection..."):
+            try:
+                srv, used_port = open_cpanel_smtp_connection(
+                    cpanel_host, int(cpanel_port), cpanel_user, cpanel_pass, cpanel_ssl
+                )
+                srv.quit()
+                st.sidebar.success(f"Connected (Port {used_port}).")
+            except Exception as smtp_err:
+                st.sidebar.error(f"Connection failed: {smtp_err}")
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Audit Thresholds")
@@ -2998,7 +3021,7 @@ with tab_upload:
 
             with st.status(
                 f"Auditing {total_files} document(s)...",
-                expanded=False,
+                expanded=True,
             ) as ai_status:
                 progress = st.progress(0)
 
@@ -3178,10 +3201,11 @@ with tab_upload:
             st.session_state["hide_pending_queue"] = False
 
             if new_sub_rows:
-                df_log_updated = normalize_log_dtypes(
-                    pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
-                )
-                save_excel_sheets(df_log_updated, df_items)
+                with st.spinner("Saving audit results..."):
+                    df_log_updated = normalize_log_dtypes(
+                        pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
+                    )
+                    save_excel_sheets(df_log_updated, df_items)
 
             for fname, err_msg in failed_files:
                 st.error(f"Could not audit **{fname}**: {err_msg}")
@@ -3273,104 +3297,105 @@ with tab_upload:
             elif not _clean_cell_str(pc_remarks):
                 st.error("Enter Particulars / Remarks first.")
             else:
-                df_log_pc, df_items_pc = load_excel_sheets()
-                new_pc_id = (
-                    int(df_log_pc["Record_ID"].max()) + 1 if not df_log_pc.empty else 1
-                )
-
-                if pc_prio == "Urgent" and "pc_urg_dt" in st.session_state:
-                    picked_dt = st.session_state["pc_urg_dt"]
-                    pc_pay_date = (
-                        picked_dt.strftime("%d.%m.%Y")
-                        if hasattr(picked_dt, "strftime")
-                        else str(picked_dt)
+                with st.spinner("Generating PR voucher and dispatching..."):
+                    df_log_pc, df_items_pc = load_excel_sheets()
+                    new_pc_id = (
+                        int(df_log_pc["Record_ID"].max()) + 1 if not df_log_pc.empty else 1
                     )
-                elif auto_sync_pay_date:
-                    pc_pay_date = calc_date_for_priority(pc_prio, default_pay_date)
-                else:
-                    pc_pay_date = default_pay_date
 
-                is_pc_test = is_test_company(pc_comp)
-                pc_row = {
-                    "Record_ID": new_pc_id,
-                    "Submitted_Date": today_str,
-                    "Paid_Date": "",
-                    "Status": "GENERATED",
-                    "Scan_Engine": "Manual (No Invoice)",
-                    "Email_Status": "PENDING",
-                    "Validation_Flags": "Passed all checks (Petty Cash / No Invoice)",
-                    "Soft_Notes": "No supplier invoice attached (Petty Cash / Manual Claim)",
-                    "Filename": "No Invoice (Petty Cash)",
-                    "Source_File_Path": "",
-                    "Payment_Receipt_File": "",
-                    "Doc_Type": "Petty Cash / Manual Claim",
-                    "Doc_Date": _clean_cell_str(pc_doc_date),
-                    "Paying_Company": pc_comp,
-                    "Outlet": pc_out,
-                    "Payee_Supplier": _clean_cell_str(pc_payee),
-                    "Doc_No": _clean_cell_str(pc_doc_no),
-                    "Subtotal_RM": float(pc_amount),
-                    "Discount_RM": 0.0,
-                    "Tax_RM": 0.0,
-                    "Full_Doc_Total_RM": float(pc_amount),
-                    "Payment_Pct": 100.0,
-                    "Amount_RM": float(pc_amount),
-                    "Priority": pc_prio,
-                    "Requested_Payment_Date": pc_pay_date,
-                    "Requested_By": default_requester,
-                    "Approved_By": default_approver,
-                    "Remarks": _clean_cell_str(pc_remarks),
-                    "Line_Items_Summary": _clean_cell_str(pc_remarks),
-                    "Excel_Form_File": "",
-                }
+                    if pc_prio == "Urgent" and "pc_urg_dt" in st.session_state:
+                        picked_dt = st.session_state["pc_urg_dt"]
+                        pc_pay_date = (
+                            picked_dt.strftime("%d.%m.%Y")
+                            if hasattr(picked_dt, "strftime")
+                            else str(picked_dt)
+                        )
+                    elif auto_sync_pay_date:
+                        pc_pay_date = calc_date_for_priority(pc_prio, default_pay_date)
+                    else:
+                        pc_pay_date = default_pay_date
 
-                try:
-                    pc_excel_path = generate_pr_excel(pc_row, sync_drive=not is_pc_test)
-                    pc_row["Excel_Form_File"] = str(pc_excel_path)
+                    is_pc_test = is_test_company(pc_comp)
+                    pc_row = {
+                        "Record_ID": new_pc_id,
+                        "Submitted_Date": today_str,
+                        "Paid_Date": "",
+                        "Status": "GENERATED",
+                        "Scan_Engine": "Manual (No Invoice)",
+                        "Email_Status": "PENDING",
+                        "Validation_Flags": "Passed all checks (Petty Cash / No Invoice)",
+                        "Soft_Notes": "No supplier invoice attached (Petty Cash / Manual Claim)",
+                        "Filename": "No Invoice (Petty Cash)",
+                        "Source_File_Path": "",
+                        "Payment_Receipt_File": "",
+                        "Doc_Type": "Petty Cash / Manual Claim",
+                        "Doc_Date": _clean_cell_str(pc_doc_date),
+                        "Paying_Company": pc_comp,
+                        "Outlet": pc_out,
+                        "Payee_Supplier": _clean_cell_str(pc_payee),
+                        "Doc_No": _clean_cell_str(pc_doc_no),
+                        "Subtotal_RM": float(pc_amount),
+                        "Discount_RM": 0.0,
+                        "Tax_RM": 0.0,
+                        "Full_Doc_Total_RM": float(pc_amount),
+                        "Payment_Pct": 100.0,
+                        "Amount_RM": float(pc_amount),
+                        "Priority": pc_prio,
+                        "Requested_Payment_Date": pc_pay_date,
+                        "Requested_By": default_requester,
+                        "Approved_By": default_approver,
+                        "Remarks": _clean_cell_str(pc_remarks),
+                        "Line_Items_Summary": _clean_cell_str(pc_remarks),
+                        "Excel_Form_File": "",
+                    }
 
-                    email_notices_pc = []
-                    batch_errors_pc = []
-                    if auto_send_email:
-                        routing_map = load_email_routing()
-                        res_map = send_batch_prs_via_cpanel_smtp(
-                            cpanel_host,
-                            int(cpanel_port),
-                            cpanel_user,
-                            cpanel_pass,
-                            cpanel_ssl,
-                            [pc_row],
-                            routing_map,
-                            cpanel_global_cc,
-                            save_webmail_sent,
-                        )
-                        ok, msg = res_map.get(new_pc_id, (False, "Not processed"))
-                        pc_row["Email_Status"] = (
-                            f"SENT ({msg})" if ok else f"FAILED ({msg})"
-                        )
-                        email_notices_pc.append(
-                            (ok, f"#{new_pc_id} [{pc_comp}] ({pc_payee}): {msg}")
-                        )
-                        if not ok:
-                            batch_errors_pc.append(
-                                f"#{new_pc_id} [{pc_comp}] ({pc_payee}): Dispatch failed — {msg}"
+                    try:
+                        pc_excel_path = generate_pr_excel(pc_row, sync_drive=not is_pc_test)
+                        pc_row["Excel_Form_File"] = str(pc_excel_path)
+
+                        email_notices_pc = []
+                        batch_errors_pc = []
+                        if auto_send_email:
+                            routing_map = load_email_routing()
+                            res_map = send_batch_prs_via_cpanel_smtp(
+                                cpanel_host,
+                                int(cpanel_port),
+                                cpanel_user,
+                                cpanel_pass,
+                                cpanel_ssl,
+                                [pc_row],
+                                routing_map,
+                                cpanel_global_cc,
+                                save_webmail_sent,
                             )
-                    else:
-                        pc_row["Email_Status"] = "SKIPPED"
+                            ok, msg = res_map.get(new_pc_id, (False, "Not processed"))
+                            pc_row["Email_Status"] = (
+                                f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                            )
+                            email_notices_pc.append(
+                                (ok, f"#{new_pc_id} [{pc_comp}] ({pc_payee}): {msg}")
+                            )
+                            if not ok:
+                                batch_errors_pc.append(
+                                    f"#{new_pc_id} [{pc_comp}] ({pc_payee}): Dispatch failed — {msg}"
+                                )
+                        else:
+                            pc_row["Email_Status"] = "SKIPPED"
 
-                    if is_pc_test:
-                        st.session_state["last_email_notices"] = email_notices_pc
-                        st.session_state["last_batch_errors"] = batch_errors_pc
-                        st.rerun()
-                    else:
-                        df_log_pc_updated = normalize_log_dtypes(
-                            pd.concat([df_log_pc, pd.DataFrame([pc_row])], ignore_index=True)
-                        )
-                        if save_excel_sheets(df_log_pc_updated, df_items_pc):
+                        if is_pc_test:
                             st.session_state["last_email_notices"] = email_notices_pc
                             st.session_state["last_batch_errors"] = batch_errors_pc
                             st.rerun()
-                except Exception as pc_err:
-                    st.error(f"Could not generate requisition voucher: {pc_err}")
+                        else:
+                            df_log_pc_updated = normalize_log_dtypes(
+                                pd.concat([df_log_pc, pd.DataFrame([pc_row])], ignore_index=True)
+                            )
+                            if save_excel_sheets(df_log_pc_updated, df_items_pc):
+                                st.session_state["last_email_notices"] = email_notices_pc
+                                st.session_state["last_batch_errors"] = batch_errors_pc
+                                st.rerun()
+                    except Exception as pc_err:
+                        st.error(f"Could not generate requisition voucher: {pc_err}")
 
     df_cur, df_items_cur = load_excel_sheets()
     active_ids = st.session_state.get("active_batch_ids", [])
@@ -3433,22 +3458,23 @@ with tab_upload:
             else f"Approve & Issue All ({total_remaining})"
         )
         if st.button(top_batch_label, type="primary", key="batch_gen_top", use_container_width=True):
-            execute_batch_generation_and_email(
-                df_cur,
-                df_items_cur,
-                pending_queue,
-                today_str,
-                default_pay_date,
-                auto_sync_pay_date,
-                auto_send_email,
-                cpanel_host,
-                int(cpanel_port),
-                cpanel_user,
-                cpanel_pass,
-                cpanel_ssl,
-                cpanel_global_cc,
-                save_webmail_sent,
-            )
+            with st.spinner(f"Issuing and dispatching {total_remaining} requisition(s)..."):
+                execute_batch_generation_and_email(
+                    df_cur,
+                    df_items_cur,
+                    pending_queue,
+                    today_str,
+                    default_pay_date,
+                    auto_sync_pay_date,
+                    auto_send_email,
+                    cpanel_host,
+                    int(cpanel_port),
+                    cpanel_user,
+                    cpanel_pass,
+                    cpanel_ssl,
+                    cpanel_global_cc,
+                    save_webmail_sent,
+                )
 
         for idx, r in pending_queue.iterrows():
             rid = int(r["Record_ID"])
@@ -3491,11 +3517,12 @@ with tab_upload:
                     ):
                         _, doc_bytes = st.session_state["uploaded_doc_bytes"][rid]
                     else:
-                        src_p = ensure_local_file_from_drive(
-                            str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
-                        )
-                        if src_p.exists():
-                            doc_bytes = src_p.read_bytes()
+                        with st.spinner("Loading document preview..."):
+                            src_p = ensure_local_file_from_drive(
+                                str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
+                            )
+                            if src_p.exists():
+                                doc_bytes = src_p.read_bytes()
 
                     if doc_bytes:
                         render_document_viewer(doc_bytes, str(r["Filename"]), height=520)
@@ -3646,34 +3673,36 @@ with tab_upload:
                 b1, b2 = st.columns(2)
                 single_btn_txt = "Approve & Dispatch" if auto_send_email else "Approve & Issue"
                 if b1.button(single_btn_txt, key=f"gen_{rid}", type="primary", use_container_width=True):
-                    execute_batch_generation_and_email(
-                        df_cur,
-                        df_items_cur,
-                        df_cur.loc[[idx]],
-                        today_str,
-                        default_pay_date,
-                        auto_sync_pay_date,
-                        auto_send_email,
-                        cpanel_host,
-                        int(cpanel_port),
-                        cpanel_user,
-                        cpanel_pass,
-                        cpanel_ssl,
-                        cpanel_global_cc,
-                        save_webmail_sent,
-                    )
+                    with st.spinner(f"Issuing and dispatching #{rid}..."):
+                        execute_batch_generation_and_email(
+                            df_cur,
+                            df_items_cur,
+                            df_cur.loc[[idx]],
+                            today_str,
+                            default_pay_date,
+                            auto_sync_pay_date,
+                            auto_send_email,
+                            cpanel_host,
+                            int(cpanel_port),
+                            cpanel_user,
+                            cpanel_pass,
+                            cpanel_ssl,
+                            cpanel_global_cc,
+                            save_webmail_sent,
+                        )
 
                 if b2.button("Void / Archive", key=f"rej_{rid}", use_container_width=True):
-                    df_cur.at[idx, "Status"] = "REJECTED (ARCHIVED)"
-                    rem_after_rej = df_cur[
-                        df_cur["Record_ID"].isin(active_ids)
-                        & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
-                    ]
-                    if rem_after_rej.empty:
-                        st.session_state["active_batch_ids"] = []
-                        st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
-                    if save_excel_sheets(df_cur, df_items_cur):
-                        st.rerun()
+                    with st.spinner("Archiving voucher..."):
+                        df_cur.at[idx, "Status"] = "REJECTED (ARCHIVED)"
+                        rem_after_rej = df_cur[
+                            df_cur["Record_ID"].isin(active_ids)
+                            & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
+                        ]
+                        if rem_after_rej.empty:
+                            st.session_state["active_batch_ids"] = []
+                            st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+                        if save_excel_sheets(df_cur, df_items_cur):
+                            st.rerun()
 
     if st.session_state.get("last_batch_errors"):
         err_lines = "\n".join([f"- {e}" for e in st.session_state["last_batch_errors"]])
@@ -3846,27 +3875,28 @@ with tab_log:
                     key=f"tab2_mark_paid_btn_{chosen_pay_id}",
                     use_container_width=True,
                 ):
-                    t_idx = df_hist[df_hist["Record_ID"] == chosen_pay_id].index[0]
-                    saved_pay_path = existing_pay_file
-                    if pay_receipt_up is not None:
-                        r_bytes = pay_receipt_up.getvalue()
-                        safe_pay_name = f"PAID_{chosen_pay_id}_{now_my().strftime('%Y%m%d_%H%M%S')}_{Path(pay_receipt_up.name).name}"
-                        dest_pay = UPLOAD_ARCHIVE_DIR / safe_pay_name
-                        dest_pay.write_bytes(r_bytes)
-                        gdrive_upload_file(dest_pay, subfolder=UPLOAD_ARCHIVE_DIR.name)
-                        saved_pay_path = str(dest_pay)
+                    with st.spinner("Uploading payment receipt and updating status to PAID..."):
+                        t_idx = df_hist[df_hist["Record_ID"] == chosen_pay_id].index[0]
+                        saved_pay_path = existing_pay_file
+                        if pay_receipt_up is not None:
+                            r_bytes = pay_receipt_up.getvalue()
+                            safe_pay_name = f"PAID_{chosen_pay_id}_{now_my().strftime('%Y%m%d_%H%M%S')}_{Path(pay_receipt_up.name).name}"
+                            dest_pay = UPLOAD_ARCHIVE_DIR / safe_pay_name
+                            dest_pay.write_bytes(r_bytes)
+                            gdrive_upload_file(dest_pay, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                            saved_pay_path = str(dest_pay)
 
-                    if not saved_pay_path:
-                        st.error("Upload a payment receipt file first.")
-                    else:
-                        df_hist.at[t_idx, "Status"] = "PAID"
-                        df_hist.at[t_idx, "Paid_Date"] = _clean_cell_str(paid_dt_input) or today_str
-                        df_hist.at[t_idx, "Payment_Receipt_File"] = saved_pay_path
-                        if save_excel_sheets(df_hist, df_items_log):
-                            st.success(
-                                f"Record #{chosen_pay_id} marked as PAID ({df_hist.at[t_idx, 'Paid_Date']}) with receipt saved."
-                            )
-                            st.rerun()
+                        if not saved_pay_path:
+                            st.error("Upload a payment receipt file first.")
+                        else:
+                            df_hist.at[t_idx, "Status"] = "PAID"
+                            df_hist.at[t_idx, "Paid_Date"] = _clean_cell_str(paid_dt_input) or today_str
+                            df_hist.at[t_idx, "Payment_Receipt_File"] = saved_pay_path
+                            if save_excel_sheets(df_hist, df_items_log):
+                                st.success(
+                                    f"Record #{chosen_pay_id} marked as PAID ({df_hist.at[t_idx, 'Paid_Date']}) with receipt saved."
+                                )
+                                st.rerun()
 
         gen_forms = view[view["Status"].isin(["GENERATED", "PAID"])]
         if not view.empty:
@@ -3970,148 +4000,149 @@ with tab_log:
                     key="tab2_merge_btn",
                     use_container_width=True,
                 ):
-                    sel_merge_ids = [merge_map[lbl] for lbl in chosen_merge_labels]
-                    rows_to_merge = df_hist[df_hist["Record_ID"].isin(sel_merge_ids)].sort_values(
-                        by="Record_ID", ascending=True
-                    )
-                    if len(rows_to_merge) < 2:
-                        st.error("Select at least 2 valid vouchers to consolidate.")
-                    else:
-                        _, df_items_m = load_excel_sheets()
-                        primary_idx = rows_to_merge.index[0]
-                        primary_rid = int(rows_to_merge.iloc[0]["Record_ID"])
-                        secondary_indices = list(rows_to_merge.index[1:])
+                    with st.spinner("Consolidating vouchers and generating PR..."):
+                        sel_merge_ids = [merge_map[lbl] for lbl in chosen_merge_labels]
+                        rows_to_merge = df_hist[df_hist["Record_ID"].isin(sel_merge_ids)].sort_values(
+                            by="Record_ID", ascending=True
+                        )
+                        if len(rows_to_merge) < 2:
+                            st.error("Select at least 2 valid vouchers to consolidate.")
+                        else:
+                            _, df_items_m = load_excel_sheets()
+                            primary_idx = rows_to_merge.index[0]
+                            primary_rid = int(rows_to_merge.iloc[0]["Record_ID"])
+                            secondary_indices = list(rows_to_merge.index[1:])
 
-                        final_merged_payee = (
-                            _clean_cell_str(custom_merge_payee)
-                            or _clean_cell_str(rows_to_merge.iloc[0]["Payee_Supplier"])
-                        )
-
-                        sum_sub = round(
-                            sum(float(x.get("Subtotal_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                        )
-                        sum_disc = round(
-                            sum(float(x.get("Discount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                        )
-                        sum_tax = round(
-                            sum(float(x.get("Tax_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                        )
-                        sum_full_total = round(
-                            sum(
-                                float(x.get("Full_Doc_Total_RM") or x.get("Amount_RM") or 0.0)
-                                for _, x in rows_to_merge.iterrows()
-                            ),
-                            2,
-                        )
-                        sum_amt = round(
-                            sum(float(x.get("Amount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                        )
-
-                        doc_nos = []
-                        remarks_list = []
-                        filenames_list = []
-                        line_summaries = []
-                        src_paths_list = []
-                        for _, mr in rows_to_merge.iterrows():
-                            d_no = _clean_cell_str(mr.get("Doc_No"))
-                            if d_no and d_no not in doc_nos:
-                                doc_nos.append(d_no)
-                            rem_s = _clean_cell_str(mr.get("Remarks"))
-                            if rem_s and rem_s not in remarks_list:
-                                remarks_list.append(rem_s)
-                            fn_s = _clean_cell_str(mr.get("Filename"))
-                            if fn_s and fn_s not in filenames_list:
-                                filenames_list.append(fn_s)
-                            ls_s = _clean_cell_str(mr.get("Line_Items_Summary"))
-                            if ls_s and ls_s not in line_summaries:
-                                line_summaries.append(ls_s)
-                            sp_s = _clean_cell_str(mr.get("Source_File_Path"))
-                            if sp_s:
-                                src_paths_list.append(sp_s)
-
-                        merged_id_list_str = ", ".join(
-                            f"#{int(x['Record_ID'])}" for _, x in rows_to_merge.iterrows()
-                        )
-                        df_hist.at[primary_idx, "Payee_Supplier"] = final_merged_payee
-                        df_hist.at[primary_idx, "Doc_No"] = " & ".join(doc_nos) if doc_nos else _clean_cell_str(rows_to_merge.iloc[0]["Doc_No"])
-                        df_hist.at[primary_idx, "Subtotal_RM"] = sum_sub
-                        df_hist.at[primary_idx, "Discount_RM"] = sum_disc
-                        df_hist.at[primary_idx, "Tax_RM"] = sum_tax
-                        df_hist.at[primary_idx, "Full_Doc_Total_RM"] = sum_full_total
-                        df_hist.at[primary_idx, "Payment_Pct"] = 100.0
-                        df_hist.at[primary_idx, "Amount_RM"] = sum_amt
-                        df_hist.at[primary_idx, "Remarks"] = (
-                            " + ".join(remarks_list) if remarks_list else _clean_cell_str(rows_to_merge.iloc[0]["Remarks"])
-                        )
-                        if len(src_paths_list) >= 2:
-                            merged_doc_path = merge_source_documents(
-                                src_paths_list,
-                                f"MERGED_{primary_rid}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
-                                out_dir=UPLOAD_ARCHIVE_DIR,
+                            final_merged_payee = (
+                                _clean_cell_str(custom_merge_payee)
+                                or _clean_cell_str(rows_to_merge.iloc[0]["Payee_Supplier"])
                             )
-                            if merged_doc_path:
-                                df_hist.at[primary_idx, "Source_File_Path"] = merged_doc_path
-                                df_hist.at[primary_idx, "Filename"] = Path(merged_doc_path).name
-                        elif filenames_list:
-                            df_hist.at[primary_idx, "Filename"] = " + ".join(filenames_list)
 
-                        if line_summaries:
-                            df_hist.at[primary_idx, "Line_Items_Summary"] = " | ".join(line_summaries)
-                        if not _clean_cell_str(df_hist.at[primary_idx, "Requested_Payment_Date"]):
-                            df_hist.at[primary_idx, "Requested_Payment_Date"] = default_pay_date
-                        if not _clean_cell_str(df_hist.at[primary_idx, "Requested_By"]):
-                            df_hist.at[primary_idx, "Requested_By"] = default_requester
-                        if not _clean_cell_str(df_hist.at[primary_idx, "Approved_By"]):
-                            df_hist.at[primary_idx, "Approved_By"] = default_approver
+                            sum_sub = round(
+                                sum(float(x.get("Subtotal_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                            )
+                            sum_disc = round(
+                                sum(float(x.get("Discount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                            )
+                            sum_tax = round(
+                                sum(float(x.get("Tax_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                            )
+                            sum_full_total = round(
+                                sum(
+                                    float(x.get("Full_Doc_Total_RM") or x.get("Amount_RM") or 0.0)
+                                    for _, x in rows_to_merge.iterrows()
+                                ),
+                                2,
+                            )
+                            sum_amt = round(
+                                sum(float(x.get("Amount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                            )
 
-                        for s_idx in secondary_indices:
-                            df_hist.at[s_idx, "Status"] = "MERGED (ARCHIVED)"
-                            df_hist.at[s_idx, "Amount_RM"] = 0.0
-                            df_hist.at[s_idx, "Full_Doc_Total_RM"] = 0.0
-                            df_hist.at[s_idx, "Validation_Flags"] = f"Merged into Record #{primary_rid} ({merged_id_list_str})"
+                            doc_nos = []
+                            remarks_list = []
+                            filenames_list = []
+                            line_summaries = []
+                            src_paths_list = []
+                            for _, mr in rows_to_merge.iterrows():
+                                d_no = _clean_cell_str(mr.get("Doc_No"))
+                                if d_no and d_no not in doc_nos:
+                                    doc_nos.append(d_no)
+                                rem_s = _clean_cell_str(mr.get("Remarks"))
+                                if rem_s and rem_s not in remarks_list:
+                                    remarks_list.append(rem_s)
+                                fn_s = _clean_cell_str(mr.get("Filename"))
+                                if fn_s and fn_s not in filenames_list:
+                                    filenames_list.append(fn_s)
+                                ls_s = _clean_cell_str(mr.get("Line_Items_Summary"))
+                                if ls_s and ls_s not in line_summaries:
+                                    line_summaries.append(ls_s)
+                                sp_s = _clean_cell_str(mr.get("Source_File_Path"))
+                                if sp_s:
+                                    src_paths_list.append(sp_s)
 
-                        merged_rec_dict = df_hist.loc[primary_idx].to_dict()
-                        if gen_merged_now:
-                            try:
-                                new_pr_path = generate_pr_excel(merged_rec_dict)
-                                df_hist.at[primary_idx, "Submitted_Date"] = today_str
-                                df_hist.at[primary_idx, "Status"] = "GENERATED"
-                                df_hist.at[primary_idx, "Excel_Form_File"] = str(new_pr_path)
+                            merged_id_list_str = ", ".join(
+                                f"#{int(x['Record_ID'])}" for _, x in rows_to_merge.iterrows()
+                            )
+                            df_hist.at[primary_idx, "Payee_Supplier"] = final_merged_payee
+                            df_hist.at[primary_idx, "Doc_No"] = " & ".join(doc_nos) if doc_nos else _clean_cell_str(rows_to_merge.iloc[0]["Doc_No"])
+                            df_hist.at[primary_idx, "Subtotal_RM"] = sum_sub
+                            df_hist.at[primary_idx, "Discount_RM"] = sum_disc
+                            df_hist.at[primary_idx, "Tax_RM"] = sum_tax
+                            df_hist.at[primary_idx, "Full_Doc_Total_RM"] = sum_full_total
+                            df_hist.at[primary_idx, "Payment_Pct"] = 100.0
+                            df_hist.at[primary_idx, "Amount_RM"] = sum_amt
+                            df_hist.at[primary_idx, "Remarks"] = (
+                                " + ".join(remarks_list) if remarks_list else _clean_cell_str(rows_to_merge.iloc[0]["Remarks"])
+                            )
+                            if len(src_paths_list) >= 2:
+                                merged_doc_path = merge_source_documents(
+                                    src_paths_list,
+                                    f"MERGED_{primary_rid}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
+                                    out_dir=UPLOAD_ARCHIVE_DIR,
+                                )
+                                if merged_doc_path:
+                                    df_hist.at[primary_idx, "Source_File_Path"] = merged_doc_path
+                                    df_hist.at[primary_idx, "Filename"] = Path(merged_doc_path).name
+                            elif filenames_list:
+                                df_hist.at[primary_idx, "Filename"] = " + ".join(filenames_list)
+
+                            if line_summaries:
+                                df_hist.at[primary_idx, "Line_Items_Summary"] = " | ".join(line_summaries)
+                            if not _clean_cell_str(df_hist.at[primary_idx, "Requested_Payment_Date"]):
+                                df_hist.at[primary_idx, "Requested_Payment_Date"] = default_pay_date
+                            if not _clean_cell_str(df_hist.at[primary_idx, "Requested_By"]):
+                                df_hist.at[primary_idx, "Requested_By"] = default_requester
+                            if not _clean_cell_str(df_hist.at[primary_idx, "Approved_By"]):
+                                df_hist.at[primary_idx, "Approved_By"] = default_approver
+
+                            for s_idx in secondary_indices:
+                                df_hist.at[s_idx, "Status"] = "MERGED (ARCHIVED)"
+                                df_hist.at[s_idx, "Amount_RM"] = 0.0
+                                df_hist.at[s_idx, "Full_Doc_Total_RM"] = 0.0
+                                df_hist.at[s_idx, "Validation_Flags"] = f"Merged into Record #{primary_rid} ({merged_id_list_str})"
+
+                            merged_rec_dict = df_hist.loc[primary_idx].to_dict()
+                            if gen_merged_now:
+                                try:
+                                    new_pr_path = generate_pr_excel(merged_rec_dict)
+                                    df_hist.at[primary_idx, "Submitted_Date"] = today_str
+                                    df_hist.at[primary_idx, "Status"] = "GENERATED"
+                                    df_hist.at[primary_idx, "Excel_Form_File"] = str(new_pr_path)
+                                    df_hist.at[primary_idx, "Validation_Flags"] = (
+                                        f"Combined from {merged_id_list_str}"
+                                    )
+                                    merged_rec_dict = df_hist.loc[primary_idx].to_dict()
+
+                                    if email_merged_now:
+                                        routing_map = load_email_routing()
+                                        res_m = send_batch_prs_via_cpanel_smtp(
+                                            cpanel_host,
+                                            int(cpanel_port),
+                                            cpanel_user,
+                                            cpanel_pass,
+                                            cpanel_ssl,
+                                            [merged_rec_dict],
+                                            routing_map,
+                                            cpanel_global_cc,
+                                            save_webmail_sent,
+                                        )
+                                        ok_m, msg_m = res_m.get(primary_rid, (False, "Not processed"))
+                                        df_hist.at[primary_idx, "Email_Status"] = (
+                                            f"SENT ({msg_m})" if ok_m else f"FAILED ({msg_m})"
+                                        )
+                                except Exception as m_err:
+                                    st.error(f"Consolidated entries saved, but PR voucher generation failed: {m_err}")
+                            else:
+                                df_hist.at[primary_idx, "Status"] = "READY TO GENERATE"
                                 df_hist.at[primary_idx, "Validation_Flags"] = (
                                     f"Combined from {merged_id_list_str}"
                                 )
-                                merged_rec_dict = df_hist.loc[primary_idx].to_dict()
 
-                                if email_merged_now:
-                                    routing_map = load_email_routing()
-                                    res_m = send_batch_prs_via_cpanel_smtp(
-                                        cpanel_host,
-                                        int(cpanel_port),
-                                        cpanel_user,
-                                        cpanel_pass,
-                                        cpanel_ssl,
-                                        [merged_rec_dict],
-                                        routing_map,
-                                        cpanel_global_cc,
-                                        save_webmail_sent,
-                                    )
-                                    ok_m, msg_m = res_m.get(primary_rid, (False, "Not processed"))
-                                    df_hist.at[primary_idx, "Email_Status"] = (
-                                        f"SENT ({msg_m})" if ok_m else f"FAILED ({msg_m})"
-                                    )
-                            except Exception as m_err:
-                                st.error(f"Consolidated entries saved, but PR voucher generation failed: {m_err}")
-                        else:
-                            df_hist.at[primary_idx, "Status"] = "READY TO GENERATE"
-                            df_hist.at[primary_idx, "Validation_Flags"] = (
-                                f"Combined from {merged_id_list_str}"
-                            )
-
-                        if save_excel_sheets(df_hist, df_items_m):
-                            st.success(
-                                f"Consolidated {merged_id_list_str} into Record #{primary_rid} (RM {sum_amt:,.2f})."
-                            )
-                            st.rerun()
+                            if save_excel_sheets(df_hist, df_items_m):
+                                st.success(
+                                    f"Consolidated {merged_id_list_str} into Record #{primary_rid} (RM {sum_amt:,.2f})."
+                                )
+                                st.rerun()
 
         if not view.empty:
             with st.expander("Issue / Re-Issue PR Vouchers", expanded=False):
@@ -4136,48 +4167,49 @@ with tab_log:
                     disabled=not chosen_regen,
                     use_container_width=True,
                 ):
-                    _, df_items_tmp = load_excel_sheets()
-                    regen_records = []
-                    for lbl in chosen_regen:
-                        rid = regen_map[lbl]
-                        t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
-                        row_dict = df_hist.loc[t_idx].to_dict()
-                        if not _clean_cell_str(row_dict.get("Submitted_Date")):
-                            df_hist.at[t_idx, "Submitted_Date"] = today_str
-                            row_dict["Submitted_Date"] = today_str
-                        if not _clean_cell_str(row_dict.get("Requested_Payment_Date")):
-                            df_hist.at[t_idx, "Requested_Payment_Date"] = default_pay_date
-                            row_dict["Requested_Payment_Date"] = default_pay_date
-                        new_xlsx = generate_pr_excel(row_dict)
-                        if _clean_cell_str(df_hist.at[t_idx, "Status"]).upper() != "PAID":
-                            df_hist.at[t_idx, "Status"] = "GENERATED"
-                        df_hist.at[t_idx, "Excel_Form_File"] = str(new_xlsx)
-                        regen_records.append(df_hist.loc[t_idx].to_dict())
-
-                    if send_on_regen and regen_records:
-                        routing_map = load_email_routing()
-                        batch_res = send_batch_prs_via_cpanel_smtp(
-                            cpanel_host,
-                            int(cpanel_port),
-                            cpanel_user,
-                            cpanel_pass,
-                            cpanel_ssl,
-                            regen_records,
-                            routing_map,
-                            cpanel_global_cc,
-                            save_webmail_sent,
-                        )
-                        for rec in regen_records:
-                            rid = int(rec["Record_ID"])
-                            ok, msg = batch_res.get(rid, (False, "Not processed"))
+                    with st.spinner(f"Issuing {len(chosen_regen)} PR voucher(s)..."):
+                        _, df_items_tmp = load_excel_sheets()
+                        regen_records = []
+                        for lbl in chosen_regen:
+                            rid = regen_map[lbl]
                             t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
-                            df_hist.at[t_idx, "Email_Status"] = (
-                                f"SENT ({msg})" if ok else f"FAILED ({msg})"
-                            )
+                            row_dict = df_hist.loc[t_idx].to_dict()
+                            if not _clean_cell_str(row_dict.get("Submitted_Date")):
+                                df_hist.at[t_idx, "Submitted_Date"] = today_str
+                                row_dict["Submitted_Date"] = today_str
+                            if not _clean_cell_str(row_dict.get("Requested_Payment_Date")):
+                                df_hist.at[t_idx, "Requested_Payment_Date"] = default_pay_date
+                                row_dict["Requested_Payment_Date"] = default_pay_date
+                            new_xlsx = generate_pr_excel(row_dict)
+                            if _clean_cell_str(df_hist.at[t_idx, "Status"]).upper() != "PAID":
+                                df_hist.at[t_idx, "Status"] = "GENERATED"
+                            df_hist.at[t_idx, "Excel_Form_File"] = str(new_xlsx)
+                            regen_records.append(df_hist.loc[t_idx].to_dict())
 
-                    if save_excel_sheets(df_hist, df_items_tmp):
-                        st.success(f"Issued {len(chosen_regen)} PR voucher(s).")
-                        st.rerun()
+                        if send_on_regen and regen_records:
+                            routing_map = load_email_routing()
+                            batch_res = send_batch_prs_via_cpanel_smtp(
+                                cpanel_host,
+                                int(cpanel_port),
+                                cpanel_user,
+                                cpanel_pass,
+                                cpanel_ssl,
+                                regen_records,
+                                routing_map,
+                                cpanel_global_cc,
+                                save_webmail_sent,
+                            )
+                            for rec in regen_records:
+                                rid = int(rec["Record_ID"])
+                                ok, msg = batch_res.get(rid, (False, "Not processed"))
+                                t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                                df_hist.at[t_idx, "Email_Status"] = (
+                                    f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                                )
+
+                        if save_excel_sheets(df_hist, df_items_tmp):
+                            st.success(f"Issued {len(chosen_regen)} PR voucher(s).")
+                            st.rerun()
 
         if not gen_forms.empty:
             with st.expander("Accounts Batch Dispatch", expanded=False):
@@ -4205,34 +4237,35 @@ with tab_log:
                     disabled=not chosen_labels,
                     use_container_width=True,
                 ):
-                    routing_map = load_email_routing()
-                    selected_ids = [rec_map[lbl] for lbl in chosen_labels]
-                    target_records = [
-                        df_hist[df_hist["Record_ID"] == rid].iloc[0].to_dict()
-                        for rid in selected_ids
-                    ]
-                    batch_res = send_batch_prs_via_cpanel_smtp(
-                        cpanel_host,
-                        int(cpanel_port),
-                        cpanel_user,
-                        cpanel_pass,
-                        cpanel_ssl,
-                        target_records,
-                        routing_map,
-                        cpanel_global_cc,
-                        save_webmail_sent,
-                    )
-                    _, df_items_tmp = load_excel_sheets()
-                    for rid, (ok, msg) in batch_res.items():
-                        t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
-                        df_hist.at[t_idx, "Email_Status"] = (
-                            f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                    with st.spinner(f"Dispatching {len(chosen_labels)} voucher(s) via cPanel SMTP..."):
+                        routing_map = load_email_routing()
+                        selected_ids = [rec_map[lbl] for lbl in chosen_labels]
+                        target_records = [
+                            df_hist[df_hist["Record_ID"] == rid].iloc[0].to_dict()
+                            for rid in selected_ids
+                        ]
+                        batch_res = send_batch_prs_via_cpanel_smtp(
+                            cpanel_host,
+                            int(cpanel_port),
+                            cpanel_user,
+                            cpanel_pass,
+                            cpanel_ssl,
+                            target_records,
+                            routing_map,
+                            cpanel_global_cc,
+                            save_webmail_sent,
                         )
-                        if ok:
-                            st.success(f"#{rid}: {msg}")
-                        else:
-                            st.error(f"#{rid}: {msg}")
-                    save_excel_sheets(df_hist, df_items_tmp)
+                        _, df_items_tmp = load_excel_sheets()
+                        for rid, (ok, msg) in batch_res.items():
+                            t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                            df_hist.at[t_idx, "Email_Status"] = (
+                                f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                            )
+                            if ok:
+                                st.success(f"#{rid}: {msg}")
+                            else:
+                                st.error(f"#{rid}: {msg}")
+                        save_excel_sheets(df_hist, df_items_tmp)
 
         if not view.empty:
             with st.expander("Supporting Documents, Payment Receipts & Voucher Downloads", expanded=False):
@@ -4276,9 +4309,10 @@ with tab_log:
                             key=f"doc_kind_{chosen_id}",
                         )
                         if selected_doc_kind == "Payment Receipt":
-                            p_file = ensure_local_file_from_drive(
-                                raw_pay_rcpt, UPLOAD_ARCHIVE_DIR.name
-                            )
+                            with st.spinner("Retrieving payment receipt..."):
+                                p_file = ensure_local_file_from_drive(
+                                    raw_pay_rcpt, UPLOAD_ARCHIVE_DIR.name
+                                )
                             if p_file.exists():
                                 p_bytes = p_file.read_bytes()
                                 dt_note = f" (Paid: {paid_dt_val})" if paid_dt_val else ""
@@ -4294,9 +4328,10 @@ with tab_log:
                             else:
                                 st.warning("Payment receipt file could not be retrieved.")
                         else:
-                            s_file = ensure_local_file_from_drive(
-                                raw_src, UPLOAD_ARCHIVE_DIR.name
-                            )
+                            with st.spinner("Retrieving source document..."):
+                                s_file = ensure_local_file_from_drive(
+                                    raw_src, UPLOAD_ARCHIVE_DIR.name
+                                )
                             if s_file.exists():
                                 s_bytes = s_file.read_bytes()
                                 st.download_button(
@@ -4365,8 +4400,9 @@ with tab_routing:
         updated_routing[comp] = {"to": to_val.strip(), "cc": cc_val.strip()}
 
     if st.button("Save Routing Rules", type="primary", use_container_width=True):
-        save_email_routing(updated_routing)
-        st.success("Routing rules saved.")
+        with st.spinner("Saving email routing rules..."):
+            save_email_routing(updated_routing)
+            st.success("Routing rules saved.")
 
 # ================= TAB 5: PETTY CASH & CLAIM TRACKER =================
 with tab_petty_cash:
@@ -4418,26 +4454,27 @@ with tab_petty_cash:
             if not _clean_cell_str(new_fund_title):
                 st.error("Enter a Petty Cash Fund / Period first.")
             else:
-                next_fid = int(df_funds["Fund_ID"].max()) + 1 if not df_funds.empty else 1
-                new_f_row = {
-                    "Fund_ID": next_fid,
-                    "Fund_Title": _clean_cell_str(new_fund_title),
-                    "Company": new_fund_comp,
-                    "Outlet": new_fund_out,
-                    "Period_Label": _clean_cell_str(new_fund_period) or now_my().strftime("%b %Y"),
-                    "Period_Date": _clean_cell_str(new_fund_date) or today_str,
-                    "BF_Balance_RM": float(new_fund_bf),
-                    "Status": "OPEN",
-                    "Created_Date": today_str,
-                    "Finalized_Date": "",
-                    "Export_XLSX": "",
-                    "Export_PDF": "",
-                    "Merged_Receipts_PDF": "",
-                }
-                df_funds_up = pd.concat([df_funds, pd.DataFrame([new_f_row])], ignore_index=True)
-                if save_petty_cash_sheets(df_funds_up, df_entries):
-                    st.success(f"Opened '{new_fund_title}' (B/F: RM {float(new_fund_bf):,.2f}).")
-                    st.rerun()
+                with st.spinner("Opening petty cash period..."):
+                    next_fid = int(df_funds["Fund_ID"].max()) + 1 if not df_funds.empty else 1
+                    new_f_row = {
+                        "Fund_ID": next_fid,
+                        "Fund_Title": _clean_cell_str(new_fund_title),
+                        "Company": new_fund_comp,
+                        "Outlet": new_fund_out,
+                        "Period_Label": _clean_cell_str(new_fund_period) or now_my().strftime("%b %Y"),
+                        "Period_Date": _clean_cell_str(new_fund_date) or today_str,
+                        "BF_Balance_RM": float(new_fund_bf),
+                        "Status": "OPEN",
+                        "Created_Date": today_str,
+                        "Finalized_Date": "",
+                        "Export_XLSX": "",
+                        "Export_PDF": "",
+                        "Merged_Receipts_PDF": "",
+                    }
+                    df_funds_up = pd.concat([df_funds, pd.DataFrame([new_f_row])], ignore_index=True)
+                    if save_petty_cash_sheets(df_funds_up, df_entries):
+                        st.success(f"Opened '{new_fund_title}' (B/F: RM {float(new_fund_bf):,.2f}).")
+                        st.rerun()
 
     if not df_funds.empty:
         st.markdown('<div class="section-title">Petty Cash Summary</div>', unsafe_allow_html=True)
@@ -4500,12 +4537,13 @@ with tab_petty_cash:
                     key=f"pc_edit_pdt_{sel_fid}",
                 )
                 if st.button("Update Period Header", key=f"pc_save_bf_{sel_fid}", use_container_width=True):
-                    df_funds.at[f_idx, "BF_Balance_RM"] = float(edit_bf)
-                    df_funds.at[f_idx, "Period_Label"] = _clean_cell_str(edit_period)
-                    df_funds.at[f_idx, "Period_Date"] = _clean_cell_str(edit_pdate)
-                    if save_petty_cash_sheets(df_funds, df_entries):
-                        st.success("Period header updated.")
-                        st.rerun()
+                    with st.spinner("Updating period header..."):
+                        df_funds.at[f_idx, "BF_Balance_RM"] = float(edit_bf)
+                        df_funds.at[f_idx, "Period_Label"] = _clean_cell_str(edit_period)
+                        df_funds.at[f_idx, "Period_Date"] = _clean_cell_str(edit_pdate)
+                        if save_petty_cash_sheets(df_funds, df_entries):
+                            st.success("Period header updated.")
+                            st.rerun()
 
             st.markdown('<div class="section-title">Post Ledger Entry</div>', unsafe_allow_html=True)
             use_cam = st.checkbox(
@@ -4622,33 +4660,34 @@ with tab_petty_cash:
                 elif float(in_rm_in) <= 0 and float(in_rm_out) <= 0:
                     st.error("Enter an amount greater than RM 0.00.")
                 else:
-                    next_eid = int(df_entries["Entry_ID"].max()) + 1 if not df_entries.empty else 1
-                    saved_rcpt_path = ""
-                    rcpt_fname = draft_data.get("filename", "")
-                    if draft_data.get("bytes"):
-                        safe_r_name = f"PC_{sel_fid}_{next_eid}_{Path(rcpt_fname).name}"
-                        dest_r = UPLOAD_ARCHIVE_DIR / safe_r_name
-                        dest_r.write_bytes(draft_data["bytes"])
-                        gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
-                        saved_rcpt_path = str(dest_r)
+                    with st.spinner("Posting entry to petty cash ledger..."):
+                        next_eid = int(df_entries["Entry_ID"].max()) + 1 if not df_entries.empty else 1
+                        saved_rcpt_path = ""
+                        rcpt_fname = draft_data.get("filename", "")
+                        if draft_data.get("bytes"):
+                            safe_r_name = f"PC_{sel_fid}_{next_eid}_{Path(rcpt_fname).name}"
+                            dest_r = UPLOAD_ARCHIVE_DIR / safe_r_name
+                            dest_r.write_bytes(draft_data["bytes"])
+                            gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                            saved_rcpt_path = str(dest_r)
 
-                    new_e_row = {
-                        "Entry_ID": next_eid,
-                        "Fund_ID": sel_fid,
-                        "Entry_Date": _clean_cell_str(in_date) or today_str,
-                        "Description": _clean_cell_str(in_desc),
-                        "RM_In": float(in_rm_in),
-                        "RM_Out": float(in_rm_out),
-                        "Filename": rcpt_fname,
-                        "Source_File_Path": saved_rcpt_path,
-                        "Scan_Engine": draft_data.get("engine", "Manual"),
-                    }
-                    df_entries_up = pd.concat([df_entries, pd.DataFrame([new_e_row])], ignore_index=True)
-                    if save_petty_cash_sheets(df_funds, df_entries_up):
-                        st.session_state.pop(f"pc_draft_{sel_fid}", None)
-                        st.session_state.pop(f"pc_last_auto_sig_{sel_fid}", None)
-                        st.success("Ledger entry posted.")
-                        st.rerun()
+                        new_e_row = {
+                            "Entry_ID": next_eid,
+                            "Fund_ID": sel_fid,
+                            "Entry_Date": _clean_cell_str(in_date) or today_str,
+                            "Description": _clean_cell_str(in_desc),
+                            "RM_In": float(in_rm_in),
+                            "RM_Out": float(in_rm_out),
+                            "Filename": rcpt_fname,
+                            "Source_File_Path": saved_rcpt_path,
+                            "Scan_Engine": draft_data.get("engine", "Manual"),
+                        }
+                        df_entries_up = pd.concat([df_entries, pd.DataFrame([new_e_row])], ignore_index=True)
+                        if save_petty_cash_sheets(df_funds, df_entries_up):
+                            st.session_state.pop(f"pc_draft_{sel_fid}", None)
+                            st.session_state.pop(f"pc_last_auto_sig_{sel_fid}", None)
+                            st.success("Ledger entry posted.")
+                            st.rerun()
 
         st.markdown('<div class="section-title">Statement Ledger</div>', unsafe_allow_html=True)
         if fund_entries.empty:
@@ -4697,11 +4736,12 @@ with tab_petty_cash:
                         key=f"pc_del_sel_{sel_fid}",
                     )
                     if del_sel != "(None)" and st.button("Remove Entry", key=f"pc_del_btn_{sel_fid}", use_container_width=True):
-                        del_eid = del_opts[del_sel]
-                        df_entries_up = df_entries[df_entries["Entry_ID"] != del_eid]
-                        if save_petty_cash_sheets(df_funds, df_entries_up):
-                            st.success("Entry removed.")
-                            st.rerun()
+                        with st.spinner("Removing entry..."):
+                            del_eid = del_opts[del_sel]
+                            df_entries_up = df_entries[df_entries["Entry_ID"] != del_eid]
+                            if save_petty_cash_sheets(df_funds, df_entries_up):
+                                st.success("Entry removed.")
+                                st.rerun()
 
         st.markdown('<div class="section-title">Period Close & Export</div>', unsafe_allow_html=True)
         carry_next = st.checkbox(
@@ -4716,56 +4756,57 @@ with tab_petty_cash:
             else "Re-Export Claim Pack (.XLSX + .PDF + Receipts)"
         )
         if st.button(fin_btn_lbl, type="primary", key=f"pc_finalize_btn_{sel_fid}", use_container_width=True):
-            try:
-                xlsx_out_path = generate_petty_cash_claim_excel(cur_fund, fund_entries)
-                pdf_out_path = generate_petty_cash_claim_pdf(cur_fund, fund_entries)
+            with st.spinner("Generating XLSX, PDF claim schedule, and merged receipts..."):
+                try:
+                    xlsx_out_path = generate_petty_cash_claim_excel(cur_fund, fund_entries)
+                    pdf_out_path = generate_petty_cash_claim_pdf(cur_fund, fund_entries)
 
-                rcpt_paths = [
-                    _clean_cell_str(er.get("Source_File_Path"))
-                    for _, er in fund_entries.iterrows()
-                    if _clean_cell_str(er.get("Source_File_Path"))
-                ]
-                merged_rcpt_path = ""
-                if rcpt_paths:
-                    safe_t = "".join(
-                        c for c in _clean_cell_str(cur_fund.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
-                    ).strip().replace(" ", "_")
-                    merged_rcpt_path = merge_source_documents(
-                        rcpt_paths,
-                        f"Receipts_{sel_fid}_{safe_t}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
-                        out_dir=PETTY_CASH_OUTPUT_DIR,
-                    )
+                    rcpt_paths = [
+                        _clean_cell_str(er.get("Source_File_Path"))
+                        for _, er in fund_entries.iterrows()
+                        if _clean_cell_str(er.get("Source_File_Path"))
+                    ]
+                    merged_rcpt_path = ""
+                    if rcpt_paths:
+                        safe_t = "".join(
+                            c for c in _clean_cell_str(cur_fund.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
+                        ).strip().replace(" ", "_")
+                        merged_rcpt_path = merge_source_documents(
+                            rcpt_paths,
+                            f"Receipts_{sel_fid}_{safe_t}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
+                            out_dir=PETTY_CASH_OUTPUT_DIR,
+                        )
 
-                df_funds.at[f_idx, "Status"] = "FINALIZED"
-                df_funds.at[f_idx, "Finalized_Date"] = today_str
-                df_funds.at[f_idx, "Export_XLSX"] = str(xlsx_out_path)
-                df_funds.at[f_idx, "Export_PDF"] = str(pdf_out_path)
-                df_funds.at[f_idx, "Merged_Receipts_PDF"] = str(merged_rcpt_path)
+                    df_funds.at[f_idx, "Status"] = "FINALIZED"
+                    df_funds.at[f_idx, "Finalized_Date"] = today_str
+                    df_funds.at[f_idx, "Export_XLSX"] = str(xlsx_out_path)
+                    df_funds.at[f_idx, "Export_PDF"] = str(pdf_out_path)
+                    df_funds.at[f_idx, "Merged_Receipts_PDF"] = str(merged_rcpt_path)
 
-                if is_open and carry_next:
-                    next_fid = int(df_funds["Fund_ID"].max()) + 1
-                    next_f_row = {
-                        "Fund_ID": next_fid,
-                        "Fund_Title": f"{_clean_cell_str(cur_fund.get('Outlet'))} Petty Cash ({now_my().strftime('%d.%m.%Y')})",
-                        "Company": _clean_cell_str(cur_fund.get("Company")),
-                        "Outlet": _clean_cell_str(cur_fund.get("Outlet")),
-                        "Period_Label": now_my().strftime("%b %Y"),
-                        "Period_Date": today_str,
-                        "BF_Balance_RM": float(closing_bal),
-                        "Status": "OPEN",
-                        "Created_Date": today_str,
-                        "Finalized_Date": "",
-                        "Export_XLSX": "",
-                        "Export_PDF": "",
-                        "Merged_Receipts_PDF": "",
-                    }
-                    df_funds = pd.concat([df_funds, pd.DataFrame([next_f_row])], ignore_index=True)
+                    if is_open and carry_next:
+                        next_fid = int(df_funds["Fund_ID"].max()) + 1
+                        next_f_row = {
+                            "Fund_ID": next_fid,
+                            "Fund_Title": f"{_clean_cell_str(cur_fund.get('Outlet'))} Petty Cash ({now_my().strftime('%d.%m.%Y')})",
+                            "Company": _clean_cell_str(cur_fund.get("Company")),
+                            "Outlet": _clean_cell_str(cur_fund.get("Outlet")),
+                            "Period_Label": now_my().strftime("%b %Y"),
+                            "Period_Date": today_str,
+                            "BF_Balance_RM": float(closing_bal),
+                            "Status": "OPEN",
+                            "Created_Date": today_str,
+                            "Finalized_Date": "",
+                            "Export_XLSX": "",
+                            "Export_PDF": "",
+                            "Merged_Receipts_PDF": "",
+                        }
+                        df_funds = pd.concat([df_funds, pd.DataFrame([next_f_row])], ignore_index=True)
 
-                if save_petty_cash_sheets(df_funds, df_entries):
-                    st.success("Period closed and synced to Google Drive.")
-                    st.rerun()
-            except Exception as fin_err:
-                st.error(f"Export failed: {fin_err}")
+                    if save_petty_cash_sheets(df_funds, df_entries):
+                        st.success("Period closed and synced to Google Drive.")
+                        st.rerun()
+                except Exception as fin_err:
+                    st.error(f"Export failed: {fin_err}")
 
         exp_xlsx_p = ensure_local_file_from_drive(
             _clean_cell_str(cur_fund.get("Export_XLSX")), PETTY_CASH_OUTPUT_DIR.name
