@@ -52,116 +52,124 @@ st.set_page_config(
 )
 
 
-def inject_enterprise_css():
+def inject_refined_css():
     st.markdown(
         """
         <style>
-        /* Clean container spacing & typography */
         .block-container {
-            padding-top: 1.25rem !important;
-            padding-bottom: 2.5rem !important;
-            max-width: 1220px;
+            padding-top: 1.35rem !important;
+            padding-bottom: 2.75rem !important;
+            max-width: 1180px;
         }
-        /* Enterprise Top Banner */
-        .ent-banner {
-            background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+        .portal-header {
+            background: #0F172A;
             color: #F8FAFC;
             padding: 18px 22px;
-            border-radius: 12px;
-            border: 1px solid #334155;
-            margin-bottom: 14px;
+            border-radius: 10px;
+            border: 1px solid #1E293B;
+            margin-bottom: 16px;
             display: flex;
             flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
             gap: 12px;
         }
-        .ent-banner-title {
-            font-size: 1.35rem;
+        .portal-title {
+            font-size: 1.32rem;
             font-weight: 700;
-            letter-spacing: -0.01em;
-            margin: 0;
+            letter-spacing: -0.015em;
             color: #FFFFFF;
+            margin: 0;
         }
-        .ent-banner-sub {
+        .portal-subtitle {
             font-size: 0.84rem;
             color: #94A3B8;
-            margin-top: 3px;
+            margin-top: 2px;
         }
-        .ent-pills {
+        .portal-meta {
             display: flex;
             flex-wrap: wrap;
             gap: 8px;
             align-items: center;
         }
-        .ent-pill {
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            color: #E2E8F0;
-            padding: 5px 11px;
-            border-radius: 999px;
+        .meta-chip {
             font-size: 0.78rem;
             font-weight: 500;
+            color: #E2E8F0;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            padding: 4px 10px;
+            border-radius: 999px;
         }
-        .ent-pill-ok {
-            background: rgba(16, 185, 129, 0.16);
-            border: 1px solid rgba(16, 185, 129, 0.45);
+        .meta-chip-sync {
             color: #6EE7B7;
+            background: rgba(16, 185, 129, 0.14);
+            border-color: rgba(16, 185, 129, 0.35);
         }
-        .ent-pill-warn {
-            background: rgba(245, 158, 11, 0.16);
-            border: 1px solid rgba(245, 158, 11, 0.45);
+        .meta-chip-local {
             color: #FCD34D;
+            background: rgba(245, 158, 11, 0.14);
+            border-color: rgba(245, 158, 11, 0.35);
         }
-        /* Section Headings */
-        .ent-sec-hdr {
+        .section-title {
             font-size: 1.02rem;
             font-weight: 700;
             letter-spacing: -0.01em;
-            margin-bottom: 2px;
+            margin: 6px 0 10px 0;
             padding-bottom: 6px;
-            border-bottom: 1px solid rgba(128, 128, 128, 0.22);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.25);
         }
-        /* Metric Cards */
+        .fund-summary-bar {
+            font-size: 0.86rem;
+            color: #94A3B8;
+            background: rgba(148, 163, 184, 0.08);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            border-radius: 8px;
+            padding: 9px 13px;
+            margin-bottom: 12px;
+        }
+        .fund-summary-bar strong {
+            color: inherit;
+        }
         div[data-testid="stMetric"] {
-            background-color: rgba(148, 163, 184, 0.07);
-            border: 1px solid rgba(148, 163, 184, 0.24);
-            border-left: 4px solid #2563EB;
-            padding: 12px 14px;
-            border-radius: 10px;
+            background: rgba(148, 163, 184, 0.05);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            border-top: 3px solid #3B82F6;
+            border-radius: 8px;
+            padding: 11px 14px;
         }
         div[data-testid="stMetric"] label {
-            font-size: 0.78rem !important;
+            font-size: 0.75rem !important;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            opacity: 0.78;
+            opacity: 0.75;
         }
         div[data-testid="stMetric"] div[data-testid="stMetricValue"] {
-            font-size: 1.32rem !important;
+            font-size: 1.28rem !important;
             font-weight: 700 !important;
         }
-        /* Pill-style Navigation Tabs */
         div[data-baseweb="tab-list"] {
-            gap: 6px;
-            background-color: rgba(148, 163, 184, 0.08);
-            padding: 6px;
-            border-radius: 10px;
+            gap: 4px;
+            background: rgba(148, 163, 184, 0.07);
+            padding: 5px;
+            border-radius: 9px;
             border: 1px solid rgba(148, 163, 184, 0.2);
+            margin-bottom: 14px;
             overflow-x: auto;
         }
         button[data-baseweb="tab"] {
-            border-radius: 7px !important;
-            padding: 7px 14px !important;
+            border-radius: 6px !important;
+            padding: 6px 13px !important;
+            font-size: 0.85rem !important;
             font-weight: 600 !important;
-            font-size: 0.86rem !important;
         }
-        /* Cleaner Expanders & Buttons */
         div[data-testid="stExpander"] {
-            border-radius: 10px !important;
-            border: 1px solid rgba(148, 163, 184, 0.26) !important;
+            border-radius: 8px !important;
+            border: 1px solid rgba(148, 163, 184, 0.24) !important;
+            margin-bottom: 10px;
         }
         .stButton > button {
-            border-radius: 8px !important;
+            border-radius: 7px !important;
             font-weight: 600 !important;
         }
         </style>
@@ -170,7 +178,7 @@ def inject_enterprise_css():
     )
 
 
-inject_enterprise_css()
+inject_refined_css()
 
 
 def now_my() -> datetime:
@@ -600,7 +608,7 @@ def send_batch_prs_via_cpanel_smtp(
         to_raw = str(routing_map.get(comp, {}).get("to", "")).strip()
         to_list = [e.strip() for e in to_raw.split(",") if "@" in e]
         if not to_list:
-            results[rid] = (False, f"No Accounts email configured for '{comp}' (set in Tab 4)")
+            results[rid] = (False, f"No Accounts email configured for '{comp}' (set in Email Routing)")
             continue
         grouped_by_company.setdefault(comp, []).append(r)
 
@@ -2843,23 +2851,20 @@ gdrive_srv, gdrive_fid = get_gdrive_client()
 current_my_now = now_my()
 today_str = current_my_now.strftime("%d.%m.%Y")
 
-drive_pill_html = (
-    '<span class="ent-pill ent-pill-ok">Drive Sync: Active</span>'
-    if (gdrive_srv and gdrive_fid)
-    else '<span class="ent-pill ent-pill-warn">Drive Sync: Local Only</span>'
-)
+drive_chip_class = "meta-chip-sync" if (gdrive_srv and gdrive_fid) else "meta-chip-local"
+drive_chip_label = "Google Drive Synced" if (gdrive_srv and gdrive_fid) else "Local Storage"
 
 st.markdown(
     f"""
-    <div class="ent-banner">
+    <div class="portal-header">
         <div>
-            <div class="ent-banner-title">The Parenthood &mdash; Finance &amp; Petty Cash Portal</div>
-            <div class="ent-banner-sub">Automated Requisition Audit, Accounts Dispatch &amp; Outlet Claim Management</div>
+            <div class="portal-title">The Parenthood &mdash; Finance &amp; Petty Cash Portal</div>
+            <div class="portal-subtitle">Requisition Audit, Accounts Dispatch &amp; Petty Cash Ledger</div>
         </div>
-        <div class="ent-pills">
-            <span class="ent-pill">MYT {current_my_now.strftime('%d %b %Y, %H:%M')}</span>
-            <span class="ent-pill">Cycle: {DEFAULT_PRIORITY} ({default_pay_date})</span>
-            {drive_pill_html}
+        <div class="portal-meta">
+            <span class="meta-chip">{current_my_now.strftime('%d %b %Y, %H:%M')} MYT</span>
+            <span class="meta-chip">Cycle: {DEFAULT_PRIORITY} ({default_pay_date})</span>
+            <span class="meta-chip {drive_chip_class}">{drive_chip_label}</span>
         </div>
     </div>
     """,
@@ -2878,231 +2883,226 @@ tab_upload, tab_log, tab_prices, tab_routing, tab_petty_cash = st.tabs(
 
 # ================= TAB 1: SCAN & VALIDATE FIRST =================
 with tab_upload:
-    with st.container(border=True):
-        st.markdown('<div class="ent-sec-hdr">1. Upload & AI Document Audit</div>', unsafe_allow_html=True)
-        st.caption(
-            f"Automated verification for Invoice status, Entity ↔ Outlet ownership, tax/discount math, duplicates, and >{price_tolerance}% price variance."
-        )
+    st.markdown('<div class="section-title">Scan & Validate Documents</div>', unsafe_allow_html=True)
+    st.caption(
+        f"Checks document type, entity-outlet match, math & discounts, duplicates, and >{price_tolerance}% price jumps."
+    )
 
-        if "uploader_key" not in st.session_state:
-            st.session_state["uploader_key"] = 0
+    if "uploader_key" not in st.session_state:
+        st.session_state["uploader_key"] = 0
 
-        uploaded_files = st.file_uploader(
-            "Select Supplier Invoices or Quotations (PDF / JPG / PNG)",
-            type=["pdf", "jpg", "jpeg", "png"],
-            accept_multiple_files=True,
-            key=f"inv_uploader_{st.session_state['uploader_key']}",
-        )
+    uploaded_files = st.file_uploader(
+        "Upload Invoices or Quotations (PDF / JPG / PNG)",
+        type=["pdf", "jpg", "jpeg", "png"],
+        accept_multiple_files=True,
+        key=f"inv_uploader_{st.session_state['uploader_key']}",
+    )
 
-        if st.button("Run AI Audit & Validate", type="primary", disabled=not uploaded_files, use_container_width=True):
-            keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
-            if not keys_list and not groq_api_key.strip():
-                st.error("Enter at least one API Key in the left sidebar first.")
-            elif not Path(TEMPLATE_FILE).exists():
-                st.error(f"Template '{TEMPLATE_FILE}' not found in the application folder.")
-            else:
-                df_log, df_items = load_excel_sheets()
-                next_id = int(df_log["Record_ID"].max()) + 1 if not df_log.empty else 1
+    if st.button("Scan & Validate", type="primary", disabled=not uploaded_files, use_container_width=True):
+        keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
+        if not keys_list and not groq_api_key.strip():
+            st.error("Enter at least one API Key in the left sidebar first.")
+        elif not Path(TEMPLATE_FILE).exists():
+            st.error(f"Template '{TEMPLATE_FILE}' not found in the application folder.")
+        else:
+            df_log, df_items = load_excel_sheets()
+            next_id = int(df_log["Record_ID"].max()) + 1 if not df_log.empty else 1
 
-                total_files = len(uploaded_files)
-                file_jobs = [(i, uf.name, uf.read()) for i, uf in enumerate(uploaded_files)]
-                scan_results = []
-                failed_files = []
-                completed_count = 0
-                t0 = time.time()
+            total_files = len(uploaded_files)
+            file_jobs = [(i, uf.name, uf.read()) for i, uf in enumerate(uploaded_files)]
+            scan_results = []
+            failed_files = []
+            completed_count = 0
+            t0 = time.time()
 
-                with st.status(
-                    f"Auditing {total_files} document(s)...",
+            with st.status(
+                f"Scanning {total_files} document(s)...",
+                expanded=False,
+            ) as ai_status:
+                progress = st.progress(0)
+
+                with ThreadPoolExecutor(max_workers=MAX_PARALLEL_SCANS) as executor:
+                    futures = [
+                        executor.submit(
+                            scan_single_file_worker,
+                            idx_order,
+                            fname,
+                            fbytes,
+                            keys_list,
+                            groq_api_key.strip(),
+                            VALID_COMPANIES,
+                            VALID_OUTLETS,
+                        )
+                        for idx_order, fname, fbytes in file_jobs
+                    ]
+                    for fut in as_completed(futures):
+                        idx_order, fname, fbytes, parsed_dict, err_msg = fut.result()
+                        completed_count += 1
+                        progress.progress(completed_count / total_files)
+                        elapsed = round(time.time() - t0, 1)
+                        ai_status.update(
+                            label=f"Scanning... ({completed_count}/{total_files}, {elapsed}s)",
+                            state="running",
+                        )
+                        engine_tag = (
+                            parsed_dict.get("_scan_engine", "AI")
+                            if parsed_dict
+                            else "Failed"
+                        )
+                        st.write(
+                            f"**{fname}** — {engine_tag} ({completed_count}/{total_files})"
+                        )
+                        if parsed_dict is not None:
+                            scan_results.append((idx_order, fname, fbytes, parsed_dict))
+                        else:
+                            failed_files.append((fname, err_msg))
+
+                total_sec = round(time.time() - t0, 1)
+                ai_status.update(
+                    label=f"Scanned {len(scan_results)}/{total_files} file(s) in {total_sec}s",
+                    state="complete",
                     expanded=False,
-                ) as ai_status:
-                    progress = st.progress(0)
+                )
 
-                    with ThreadPoolExecutor(max_workers=MAX_PARALLEL_SCANS) as executor:
-                        futures = [
-                            executor.submit(
-                                scan_single_file_worker,
-                                idx_order,
-                                fname,
-                                fbytes,
-                                keys_list,
-                                groq_api_key.strip(),
-                                VALID_COMPANIES,
-                                VALID_OUTLETS,
-                            )
-                            for idx_order, fname, fbytes in file_jobs
-                        ]
-                        for fut in as_completed(futures):
-                            idx_order, fname, fbytes, parsed_dict, err_msg = fut.result()
-                            completed_count += 1
-                            progress.progress(completed_count / total_files)
-                            elapsed = round(time.time() - t0, 1)
-                            ai_status.update(
-                                label=f"Auditing documents... ({completed_count}/{total_files} completed, {elapsed}s)",
-                                state="running",
-                            )
-                            engine_tag = (
-                                parsed_dict.get("_scan_engine", "AI")
-                                if parsed_dict
-                                else "Failed"
-                            )
-                            st.write(
-                                f"**{fname}** — {engine_tag} ({completed_count}/{total_files})"
-                            )
-                            if parsed_dict is not None:
-                                scan_results.append((idx_order, fname, fbytes, parsed_dict))
-                            else:
-                                failed_files.append((fname, err_msg))
+            scan_results.sort(key=lambda x: x[0])
+            new_sub_rows = []
+            current_batch_ids = []
+            if "pending_line_items" not in st.session_state:
+                st.session_state["pending_line_items"] = {}
+            if "uploaded_doc_bytes" not in st.session_state:
+                st.session_state["uploaded_doc_bytes"] = {}
 
-                    total_sec = round(time.time() - t0, 1)
-                    ai_status.update(
-                        label=f"Audit complete — {len(scan_results)}/{total_files} document(s) processed in {total_sec}s",
-                        state="complete",
-                        expanded=False,
+            for _, fname, fbytes, extracted in scan_results:
+                combined_log = normalize_log_dtypes(
+                    pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
+                )
+                (
+                    status,
+                    hard_blockers,
+                    soft_notes,
+                    doc_no_fmt,
+                    remarks_fmt,
+                    matched_comp,
+                    matched_out,
+                    matched_prio,
+                    detected_pct,
+                    classified_doc_type,
+                    total_disc_rm,
+                ) = run_full_validation(
+                    fname,
+                    extracted,
+                    combined_log,
+                    df_items,
+                    price_tolerance,
+                    enable_market_check,
+                    int(max_doc_age_days),
+                )
+
+                safe_orig_name = f"INV_{next_id}_{Path(fname).name}"
+                saved_src_path = UPLOAD_ARCHIVE_DIR / safe_orig_name
+                saved_src_path.write_bytes(fbytes)
+                gdrive_upload_file(saved_src_path, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                st.session_state["uploaded_doc_bytes"][next_id] = (fname, fbytes)
+
+                full_total_rm = float(
+                    extracted.get("grand_total_payable_rm", 0.0) or 0.0
+                )
+                payable_rm = round(full_total_rm * (detected_pct / 100.0), 2)
+
+                line_items = extracted.get("line_items", []) or []
+                summary_parts = []
+                for it in line_items:
+                    qty = float(it.get("quantity", 1) or 1)
+                    unit = it.get("unit", "unit")
+                    up = float(it.get("unit_price_rm", 0) or 0)
+                    disc = float(it.get("discount_rm", 0) or 0)
+                    lt = float(it.get("line_total_rm", 0) or 0)
+                    disc_tag = f" - RM{disc:.2f} disc = RM{lt:.2f}" if disc > 0 else ""
+                    summary_parts.append(
+                        f"{it.get('description', '')} ({qty} {unit} @ RM{up:.2f}{disc_tag})"
                     )
+                if not summary_parts and total_disc_rm > 0:
+                    summary_parts.append(f"Total Discount Applied: RM {total_disc_rm:.2f}")
+                items_summary_str = " | ".join(summary_parts)
 
-                scan_results.sort(key=lambda x: x[0])
-                new_sub_rows = []
-                current_batch_ids = []
-                if "pending_line_items" not in st.session_state:
-                    st.session_state["pending_line_items"] = {}
-                if "uploaded_doc_bytes" not in st.session_state:
-                    st.session_state["uploaded_doc_bytes"] = {}
+                row_data = {
+                    "Record_ID": next_id,
+                    "Submitted_Date": "",
+                    "Status": status,
+                    "Scan_Engine": str(extracted.get("_scan_engine", "AI")),
+                    "Email_Status": "PENDING",
+                    "Validation_Flags": "; ".join(hard_blockers)
+                    if hard_blockers
+                    else "Passed all checks",
+                    "Soft_Notes": "; ".join(soft_notes) if soft_notes else "",
+                    "Filename": fname,
+                    "Source_File_Path": str(saved_src_path),
+                    "Doc_Type": classified_doc_type,
+                    "Doc_Date": str(
+                        extracted.get("normalized_date_dd_mm_yyyy", "MISSING")
+                    ),
+                    "Paying_Company": matched_comp,
+                    "Outlet": matched_out,
+                    "Payee_Supplier": str(extracted.get("payee_supplier", "MISSING")),
+                    "Doc_No": doc_no_fmt,
+                    "Subtotal_RM": float(
+                        extracted.get("subtotal_before_tax_rm", 0.0) or 0.0
+                    ),
+                    "Discount_RM": total_disc_rm,
+                    "Tax_RM": float(extracted.get("tax_or_sst_rm", 0.0) or 0.0),
+                    "Full_Doc_Total_RM": full_total_rm,
+                    "Payment_Pct": detected_pct,
+                    "Amount_RM": payable_rm,
+                    "Priority": matched_prio,
+                    "Requested_Payment_Date": default_pay_date,
+                    "Requested_By": default_requester,
+                    "Approved_By": default_approver,
+                    "Remarks": remarks_fmt,
+                    "Line_Items_Summary": items_summary_str,
+                    "Excel_Form_File": "",
+                }
 
-                for _, fname, fbytes, extracted in scan_results:
-                    combined_log = normalize_log_dtypes(
-                        pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
+                hist_rows = []
+                for it in line_items:
+                    qty = float(it.get("quantity", 1.0) or 1.0)
+                    up = float(it.get("unit_price_rm", 0.0) or 0.0)
+                    disc = float(it.get("discount_rm", 0.0) or 0.0)
+                    lt = float(it.get("line_total_rm", 0.0) or 0.0)
+                    net_up = round(lt / qty, 2) if (disc > 0 and qty > 0 and lt > 0) else up
+                    hist_rows.append(
+                        {
+                            "Record_ID": next_id,
+                            "Submitted_Date": today_str,
+                            "Outlet": matched_out,
+                            "Payee_Supplier": str(
+                                extracted.get("payee_supplier", "MISSING")
+                            ),
+                            "Item_Description": str(it.get("description", "")),
+                            "Quantity": qty,
+                            "Unit": str(it.get("unit", "unit")),
+                            "Unit_Price_RM": net_up,
+                            "Line_Total_RM": lt,
+                        }
                     )
-                    (
-                        status,
-                        hard_blockers,
-                        soft_notes,
-                        doc_no_fmt,
-                        remarks_fmt,
-                        matched_comp,
-                        matched_out,
-                        matched_prio,
-                        detected_pct,
-                        classified_doc_type,
-                        total_disc_rm,
-                    ) = run_full_validation(
-                        fname,
-                        extracted,
-                        combined_log,
-                        df_items,
-                        price_tolerance,
-                        enable_market_check,
-                        int(max_doc_age_days),
-                    )
+                st.session_state["pending_line_items"][next_id] = hist_rows
 
-                    safe_orig_name = f"INV_{next_id}_{Path(fname).name}"
-                    saved_src_path = UPLOAD_ARCHIVE_DIR / safe_orig_name
-                    saved_src_path.write_bytes(fbytes)
-                    gdrive_upload_file(saved_src_path, subfolder=UPLOAD_ARCHIVE_DIR.name)
-                    st.session_state["uploaded_doc_bytes"][next_id] = (fname, fbytes)
+                new_sub_rows.append(row_data)
+                current_batch_ids.append(next_id)
+                next_id += 1
 
-                    full_total_rm = float(
-                        extracted.get("grand_total_payable_rm", 0.0) or 0.0
-                    )
-                    payable_rm = round(full_total_rm * (detected_pct / 100.0), 2)
+            st.session_state["active_batch_ids"] = current_batch_ids
+            st.session_state["hide_pending_queue"] = False
 
-                    line_items = extracted.get("line_items", []) or []
-                    summary_parts = []
-                    for it in line_items:
-                        qty = float(it.get("quantity", 1) or 1)
-                        unit = it.get("unit", "unit")
-                        up = float(it.get("unit_price_rm", 0) or 0)
-                        disc = float(it.get("discount_rm", 0) or 0)
-                        lt = float(it.get("line_total_rm", 0) or 0)
-                        disc_tag = f" - RM{disc:.2f} disc = RM{lt:.2f}" if disc > 0 else ""
-                        summary_parts.append(
-                            f"{it.get('description', '')} ({qty} {unit} @ RM{up:.2f}{disc_tag})"
-                        )
-                    if not summary_parts and total_disc_rm > 0:
-                        summary_parts.append(f"Total Discount Applied: RM {total_disc_rm:.2f}")
-                    items_summary_str = " | ".join(summary_parts)
+            if new_sub_rows:
+                df_log_updated = normalize_log_dtypes(
+                    pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
+                )
+                save_excel_sheets(df_log_updated, df_items)
 
-                    row_data = {
-                        "Record_ID": next_id,
-                        "Submitted_Date": "",
-                        "Status": status,
-                        "Scan_Engine": str(extracted.get("_scan_engine", "AI")),
-                        "Email_Status": "PENDING",
-                        "Validation_Flags": "; ".join(hard_blockers)
-                        if hard_blockers
-                        else "Passed all checks",
-                        "Soft_Notes": "; ".join(soft_notes) if soft_notes else "",
-                        "Filename": fname,
-                        "Source_File_Path": str(saved_src_path),
-                        "Doc_Type": classified_doc_type,
-                        "Doc_Date": str(
-                            extracted.get("normalized_date_dd_mm_yyyy", "MISSING")
-                        ),
-                        "Paying_Company": matched_comp,
-                        "Outlet": matched_out,
-                        "Payee_Supplier": str(extracted.get("payee_supplier", "MISSING")),
-                        "Doc_No": doc_no_fmt,
-                        "Subtotal_RM": float(
-                            extracted.get("subtotal_before_tax_rm", 0.0) or 0.0
-                        ),
-                        "Discount_RM": total_disc_rm,
-                        "Tax_RM": float(extracted.get("tax_or_sst_rm", 0.0) or 0.0),
-                        "Full_Doc_Total_RM": full_total_rm,
-                        "Payment_Pct": detected_pct,
-                        "Amount_RM": payable_rm,
-                        "Priority": matched_prio,
-                        "Requested_Payment_Date": default_pay_date,
-                        "Requested_By": default_requester,
-                        "Approved_By": default_approver,
-                        "Remarks": remarks_fmt,
-                        "Line_Items_Summary": items_summary_str,
-                        "Excel_Form_File": "",
-                    }
+            for fname, err_msg in failed_files:
+                st.error(f"Could not scan **{fname}**: {err_msg}")
 
-                    hist_rows = []
-                    for it in line_items:
-                        qty = float(it.get("quantity", 1.0) or 1.0)
-                        up = float(it.get("unit_price_rm", 0.0) or 0.0)
-                        disc = float(it.get("discount_rm", 0.0) or 0.0)
-                        lt = float(it.get("line_total_rm", 0.0) or 0.0)
-                        net_up = round(lt / qty, 2) if (disc > 0 and qty > 0 and lt > 0) else up
-                        hist_rows.append(
-                            {
-                                "Record_ID": next_id,
-                                "Submitted_Date": today_str,
-                                "Outlet": matched_out,
-                                "Payee_Supplier": str(
-                                    extracted.get("payee_supplier", "MISSING")
-                                ),
-                                "Item_Description": str(it.get("description", "")),
-                                "Quantity": qty,
-                                "Unit": str(it.get("unit", "unit")),
-                                "Unit_Price_RM": net_up,
-                                "Line_Total_RM": lt,
-                            }
-                        )
-                    st.session_state["pending_line_items"][next_id] = hist_rows
-
-                    new_sub_rows.append(row_data)
-                    current_batch_ids.append(next_id)
-                    next_id += 1
-
-                st.session_state["active_batch_ids"] = current_batch_ids
-                st.session_state["hide_pending_queue"] = False
-
-                if new_sub_rows:
-                    df_log_updated = normalize_log_dtypes(
-                        pd.concat([df_log, pd.DataFrame(new_sub_rows)], ignore_index=True)
-                    )
-                    save_excel_sheets(df_log_updated, df_items)
-
-                for fname, err_msg in failed_files:
-                    st.error(f"Could not scan **{fname}**: {err_msg}")
-
-    # --- NO-INVOICE REQUISITION (COLLAPSED BY DEFAULT) ---
-    with st.expander("Manual / No-Invoice Payment Requisition", expanded=False):
-        st.caption(
-            "Create a PR form without a supplier invoice attachment (e.g., petty cash reimbursement or manual advance)."
-        )
+    with st.expander("Manual / No-Invoice Requisition", expanded=False):
         mc1, mc2 = st.columns(2)
         pc_comp = mc1.selectbox(
             "Paying Company",
@@ -3125,20 +3125,20 @@ with tab_upload:
 
         mc3, mc4 = st.columns(2)
         pc_payee = mc3.text_input(
-            "Payee / Claimant Name",
+            "Payee / Claimant",
             value=default_requester,
             key="pc_payee",
         )
         default_pc_ref = f"PC-{now_my().strftime('%Y%m%d')}-01"
         pc_doc_no = mc4.text_input(
-            "Claim / Reference No.",
+            "Reference No.",
             value=default_pc_ref,
             key="pc_doc_no",
         )
 
         mc5, mc6 = st.columns(2)
         pc_doc_date = mc5.text_input(
-            "Claim Date (DD.MM.YYYY)",
+            "Date (DD.MM.YYYY)",
             value=today_str,
             key="pc_doc_date",
         )
@@ -3152,41 +3152,37 @@ with tab_upload:
 
         mc7, mc8 = st.columns(2)
         pc_prio = mc7.selectbox(
-            "Priority",
+            "Payment Cycle",
             VALID_PRIORITIES,
             index=VALID_PRIORITIES.index("15th of the month"),
             key="pc_prio",
         )
         pc_remarks = mc8.text_input(
-            "Description / Remarks",
-            placeholder="e.g. Outlet maintenance consumables",
+            "Description",
+            placeholder="e.g. Outlet maintenance materials",
             key="pc_remarks",
         )
 
         if pc_prio == "Urgent":
             pc_urg_dt = st.date_input(
-                "Expected Payment Date (Urgent)",
+                "Expected Payment Date",
                 value=now_my().date(),
                 format="DD/MM/YYYY",
                 key="pc_urg_dt",
             )
 
-        pc_btn_label = (
-            "Generate & Dispatch PR"
-            if auto_send_email
-            else "Generate PR Form"
-        )
+        pc_btn_label = "Create & Dispatch" if auto_send_email else "Create Requisition"
         if st.button(pc_btn_label, type="primary", key="create_pc_btn", use_container_width=True):
             if not Path(TEMPLATE_FILE).exists():
                 st.error(f"Template '{TEMPLATE_FILE}' not found in the application folder.")
             elif not _clean_cell_str(pc_payee):
-                st.error("Enter Payee / Claimant Name first.")
+                st.error("Enter Payee / Claimant first.")
             elif not _clean_cell_str(pc_doc_no):
-                st.error("Enter Claim / Reference No. first.")
+                st.error("Enter Reference No. first.")
             elif float(pc_amount) <= 0:
-                st.error("Enter an Amount greater than RM 0.00.")
+                st.error("Enter an amount greater than RM 0.00.")
             elif not _clean_cell_str(pc_remarks):
-                st.error("Enter Description / Remarks first.")
+                st.error("Enter Description first.")
             else:
                 df_log_pc, df_items_pc = load_excel_sheets()
                 new_pc_id = (
@@ -3277,9 +3273,8 @@ with tab_upload:
                         st.session_state["last_batch_errors"] = batch_errors_pc
                         st.rerun()
                 except Exception as pc_err:
-                    st.error(f"Could not generate petty cash PR form: {pc_err}")
+                    st.error(f"Could not generate requisition form: {pc_err}")
 
-    # --- STEP 2: CURRENT BATCH OR ANY UNGENERATED RECORDS IN LOG ---
     df_cur, df_items_cur = load_excel_sheets()
     active_ids = st.session_state.get("active_batch_ids", [])
 
@@ -3304,7 +3299,7 @@ with tab_upload:
         )
         if ungenerated_cnt > 0:
             if st.button(
-                f"Resume {ungenerated_cnt} Pending Item(s) in Queue",
+                f"Resume {ungenerated_cnt} Pending Item(s)",
                 key="resume_pending_btn",
                 use_container_width=True,
             ):
@@ -3317,290 +3312,272 @@ with tab_upload:
                 st.rerun()
 
     if not pending_queue.empty:
-        with st.container(border=True):
-            h_col1, h_col2 = st.columns([4, 1])
-            h_col1.markdown(
-                f'<div class="ent-sec-hdr">2. Review & Approve Queue ({len(pending_queue)} Item(s))</div>',
-                unsafe_allow_html=True,
+        st.markdown('<div class="section-title">Review & Approve Queue</div>', unsafe_allow_html=True)
+        h_col1, h_col2 = st.columns([4, 1])
+        ready_cnt = int((pending_queue["Status"] == "READY TO GENERATE").sum())
+        review_cnt = int((pending_queue["Status"] == "REJECTED").sum())
+        q_total_rm = float(pending_queue["Amount_RM"].fillna(0.0).sum())
+
+        h_col1.caption(f"{len(pending_queue)} item(s) • {ready_cnt} ready • {review_cnt} flagged")
+        if h_col2.button("Clear View", use_container_width=True):
+            st.session_state["active_batch_ids"] = []
+            st.session_state["hide_pending_queue"] = True
+            st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+            st.rerun()
+
+        qm1, qm2 = st.columns(2)
+        qm1.metric("Items in Queue", f"{len(pending_queue)}")
+        qm2.metric("Queue Total", f"RM {q_total_rm:,.2f}")
+
+        total_remaining = len(pending_queue)
+        top_batch_label = (
+            f"Approve & Dispatch All ({total_remaining})"
+            if auto_send_email
+            else f"Approve & Generate All ({total_remaining})"
+        )
+        if st.button(top_batch_label, type="primary", key="batch_gen_top", use_container_width=True):
+            execute_batch_generation_and_email(
+                df_cur,
+                df_items_cur,
+                pending_queue,
+                today_str,
+                default_pay_date,
+                auto_sync_pay_date,
+                auto_send_email,
+                cpanel_host,
+                int(cpanel_port),
+                cpanel_user,
+                cpanel_pass,
+                cpanel_ssl,
+                cpanel_global_cc,
+                save_webmail_sent,
             )
-            if h_col2.button("Hide Queue", use_container_width=True):
-                st.session_state["active_batch_ids"] = []
-                st.session_state["hide_pending_queue"] = True
-                st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
-                st.rerun()
 
-            ready_cnt = int((pending_queue["Status"] == "READY TO GENERATE").sum())
-            review_cnt = int((pending_queue["Status"] == "REJECTED").sum())
-            q_total_rm = float(pending_queue["Amount_RM"].fillna(0.0).sum())
-
-            qm1, qm2 = st.columns(2)
-            qm1.metric("Queue Breakdown", f"{ready_cnt} Ready / {review_cnt} Flagged")
-            qm2.metric("Queue Payable Total", f"RM {q_total_rm:,.2f}")
-
-            total_remaining = len(pending_queue)
-            top_batch_label = (
-                f"Approve, Generate & Dispatch All ({total_remaining})"
-                if auto_send_email
-                else f"Approve & Generate All ({total_remaining})"
+        for idx, r in pending_queue.iterrows():
+            rid = int(r["Record_ID"])
+            is_rej = r["Status"] == "REJECTED"
+            doc_type_label = str(r.get("Doc_Type", "Invoice")).upper()
+            badge = f"FLAGGED • {doc_type_label}" if is_rej else f"READY • {doc_type_label}"
+            full_doc_val = float(
+                r.get("Full_Doc_Total_RM") or r.get("Amount_RM") or 0.0
             )
-            if st.button(top_batch_label, type="primary", key="batch_gen_top", use_container_width=True):
-                execute_batch_generation_and_email(
-                    df_cur,
-                    df_items_cur,
-                    pending_queue,
-                    today_str,
-                    default_pay_date,
-                    auto_sync_pay_date,
-                    auto_send_email,
-                    cpanel_host,
-                    int(cpanel_port),
-                    cpanel_user,
-                    cpanel_pass,
-                    cpanel_ssl,
-                    cpanel_global_cc,
-                    save_webmail_sent,
+            disc_val = float(r.get("Discount_RM") or 0.0)
+            disc_badge = f" | Disc RM {disc_val:.2f}" if disc_val > 0 else ""
+            header = f"[{badge}] #{rid} — {r['Payee_Supplier']} | RM {full_doc_val:,.2f}{disc_badge}"
+
+            with st.expander(header, expanded=is_rej):
+                if is_rej:
+                    flag_items = [
+                        f.strip()
+                        for f in str(r["Validation_Flags"]).split(";")
+                        if f.strip()
+                    ]
+                    bullets_md = "\n".join([f"- {item}" for item in flag_items])
+                    st.error(f"**Audit Flags:**\n{bullets_md}")
+
+                soft_note_str = str(r.get("Soft_Notes", "")).strip()
+                if soft_note_str and soft_note_str.lower() != "nan":
+                    note_items = [
+                        n.strip() for n in soft_note_str.split(";") if n.strip()
+                    ]
+                    notes_md = "\n".join([f"- {n}" for n in note_items])
+                    st.caption(f"Notes: {' • '.join(note_items)}")
+
+                st.caption(
+                    f"File: **{r['Filename']}** • {r.get('Scan_Engine', 'AI')}"
                 )
 
-            for idx, r in pending_queue.iterrows():
-                rid = int(r["Record_ID"])
-                is_rej = r["Status"] == "REJECTED"
-                doc_type_label = str(r.get("Doc_Type", "Invoice")).upper()
-                badge = f"FLAGGED • {doc_type_label}" if is_rej else f"READY • {doc_type_label}"
-                full_doc_val = float(
-                    r.get("Full_Doc_Total_RM") or r.get("Amount_RM") or 0.0
+                if st.toggle(f"View Document (#{rid})", key=f"view_inv_{rid}"):
+                    doc_bytes = None
+                    if (
+                        "uploaded_doc_bytes" in st.session_state
+                        and rid in st.session_state["uploaded_doc_bytes"]
+                    ):
+                        _, doc_bytes = st.session_state["uploaded_doc_bytes"][rid]
+                    else:
+                        src_p = ensure_local_file_from_drive(
+                            str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
+                        )
+                        if src_p.exists():
+                            doc_bytes = src_p.read_bytes()
+
+                    if doc_bytes:
+                        render_document_viewer(doc_bytes, str(r["Filename"]), height=520)
+                    else:
+                        st.warning("Original file bytes not found in cache.")
+
+                c1, c2 = st.columns(2)
+                comp_i = (
+                    VALID_COMPANIES.index(r["Paying_Company"])
+                    if r["Paying_Company"] in VALID_COMPANIES
+                    else 0
                 )
-                disc_val = float(r.get("Discount_RM") or 0.0)
-                disc_badge = f" | Disc RM {disc_val:.2f}" if disc_val > 0 else ""
-                header = (
-                    f"[{badge}] #{rid} — {r['Payee_Supplier']} | RM {full_doc_val:,.2f}{disc_badge}"
+                out_i = (
+                    VALID_OUTLETS.index(r["Outlet"])
+                    if r["Outlet"] in VALID_OUTLETS
+                    else 0
+                )
+                prio_i = (
+                    VALID_PRIORITIES.index(r["Priority"])
+                    if r["Priority"] in VALID_PRIORITIES
+                    else VALID_PRIORITIES.index("15th of the month")
                 )
 
-                # Expand flagged items automatically; keep clean READY items compact
-                with st.expander(header, expanded=is_rej):
-                    if is_rej:
-                        flag_items = [
-                            f.strip()
-                            for f in str(r["Validation_Flags"]).split(";")
-                            if f.strip()
-                        ]
-                        bullets_md = "\n".join([f"- **{item}**" for item in flag_items])
-                        st.error(f"**Audit Flags:**\n{bullets_md}")
+                new_comp = c1.selectbox(
+                    "Paying Company",
+                    VALID_COMPANIES,
+                    index=comp_i,
+                    key=f"c_{rid}",
+                )
+                new_out = c2.selectbox(
+                    "Outlet",
+                    VALID_OUTLETS,
+                    index=out_i,
+                    key=f"o_{rid}",
+                )
 
-                    soft_note_str = str(r.get("Soft_Notes", "")).strip()
-                    if soft_note_str and soft_note_str.lower() != "nan":
-                        note_items = [
-                            n.strip() for n in soft_note_str.split(";") if n.strip()
-                        ]
-                        notes_md = "\n".join([f"- {n}" for n in note_items])
-                        st.info(f"**Notes:**\n{notes_md}")
-
-                    st.caption(
-                        f"File: **{r['Filename']}** • Engine: **{r.get('Scan_Engine', 'AI')}**"
+                allowed_for_sel = get_allowed_outlets_for_company(new_comp)
+                if new_out not in allowed_for_sel:
+                    st.warning(
+                        f"Entity Mismatch: **{new_comp}** maps to **{', '.join(allowed_for_sel)}**."
                     )
 
-                    if st.toggle(f"Preview Source Document (#{rid})", key=f"view_inv_{rid}"):
-                        doc_bytes = None
-                        if (
-                            "uploaded_doc_bytes" in st.session_state
-                            and rid in st.session_state["uploaded_doc_bytes"]
-                        ):
-                            _, doc_bytes = st.session_state["uploaded_doc_bytes"][rid]
-                        else:
-                            src_p = ensure_local_file_from_drive(
-                                str(r.get("Source_File_Path", "")), UPLOAD_ARCHIVE_DIR.name
-                            )
-                            if src_p.exists():
-                                doc_bytes = src_p.read_bytes()
+                c3, c4 = st.columns(2)
+                new_payee = c3.text_input(
+                    "Payee / Supplier",
+                    value=str(r["Payee_Supplier"]),
+                    key=f"s_{rid}",
+                )
+                new_no = c4.text_input(
+                    "Document No.",
+                    value=str(r["Doc_No"]),
+                    key=f"n_{rid}",
+                )
 
-                        if doc_bytes:
-                            render_document_viewer(doc_bytes, str(r["Filename"]), height=520)
-                        else:
-                            st.warning("Original file bytes not found in cache.")
+                c5, c6 = st.columns(2)
+                new_date = c5.text_input(
+                    "Doc Date (DD.MM.YYYY)",
+                    value=str(r["Doc_Date"]),
+                    key=f"d_{rid}",
+                )
+                new_full_total = c6.number_input(
+                    "Full Doc Total (RM)",
+                    value=full_doc_val,
+                    key=f"ft_{rid}",
+                )
 
-                    # Mobile-friendly 2-column field pairs
-                    c1, c2 = st.columns(2)
-                    comp_i = (
-                        VALID_COMPANIES.index(r["Paying_Company"])
-                        if r["Paying_Company"] in VALID_COMPANIES
-                        else 0
-                    )
-                    out_i = (
-                        VALID_OUTLETS.index(r["Outlet"])
-                        if r["Outlet"] in VALID_OUTLETS
-                        else 0
-                    )
-                    prio_i = (
-                        VALID_PRIORITIES.index(r["Priority"])
-                        if r["Priority"] in VALID_PRIORITIES
-                        else VALID_PRIORITIES.index("15th of the month")
-                    )
+                p1, p2 = st.columns(2)
+                pct_choice = p1.selectbox(
+                    "Payment %",
+                    PAYMENT_PERCENT_OPTIONS,
+                    index=0,
+                    key=f"pct_sel_{rid}",
+                )
 
-                    new_comp = c1.selectbox(
-                        "Paying Company",
-                        VALID_COMPANIES,
-                        index=comp_i,
-                        key=f"c_{rid}",
+                pct_map = {
+                    "100% (Full Payment)": 100.0,
+                    "50% (Deposit / 1st Tranche)": 50.0,
+                    "40% (Progress Payment)": 40.0,
+                    "30% (Deposit)": 30.0,
+                    "20% (Balance Payment)": 20.0,
+                    "10% (Retention / Final)": 10.0,
+                }
+                if pct_choice == "Custom %":
+                    active_pct = p2.number_input(
+                        "Custom %",
+                        min_value=1.0,
+                        max_value=100.0,
+                        value=50.0,
+                        step=5.0,
+                        key=f"cust_pct_{rid}",
                     )
-                    new_out = c2.selectbox(
-                        "Outlet",
-                        VALID_OUTLETS,
-                        index=out_i,
-                        key=f"o_{rid}",
+                    new_prio = st.selectbox(
+                        "Payment Cycle",
+                        VALID_PRIORITIES,
+                        index=prio_i,
+                        key=f"p_{rid}",
                     )
-
-                    allowed_for_sel = get_allowed_outlets_for_company(new_comp)
-                    if new_out not in allowed_for_sel:
-                        st.warning(
-                            f"Entity Mismatch: **{new_comp}** maps to **{', '.join(allowed_for_sel)}**."
-                        )
-
-                    c3, c4 = st.columns(2)
-                    new_payee = c3.text_input(
-                        "Payee / Supplier",
-                        value=str(r["Payee_Supplier"]),
-                        key=f"s_{rid}",
-                    )
-                    new_no = c4.text_input(
-                        "Invoice / Quotation No.",
-                        value=str(r["Doc_No"]),
-                        key=f"n_{rid}",
+                else:
+                    active_pct = pct_map[pct_choice]
+                    new_prio = p2.selectbox(
+                        "Payment Cycle",
+                        VALID_PRIORITIES,
+                        index=prio_i,
+                        key=f"p_{rid}",
                     )
 
-                    c5, c6 = st.columns(2)
-                    new_date = c5.text_input(
-                        "Doc Date (DD.MM.YYYY)",
-                        value=str(r["Doc_Date"]),
-                        key=f"d_{rid}",
+                calc_payable = round(new_full_total * (active_pct / 100.0), 2)
+                p3, p4 = st.columns(2)
+                new_amt = p3.number_input(
+                    "Payable Amount (RM)",
+                    value=calc_payable,
+                    key=f"a_{rid}_{active_pct}",
+                )
+
+                base_remark = str(r["Remarks"])
+                if active_pct < 100.0 and f"[{active_pct:.0f}%" not in base_remark:
+                    display_remark = f"[{active_pct:.0f}% PAYMENT of RM {new_full_total:,.2f}] {base_remark}"
+                else:
+                    display_remark = base_remark
+
+                new_rem = p4.text_input(
+                    "Description",
+                    value=display_remark,
+                    key=f"r_{rid}_{active_pct}",
+                )
+
+                if new_prio == "Urgent":
+                    default_urg_date = parse_dd_mm_yyyy_to_date(
+                        str(r.get("Requested_Payment_Date", ""))
                     )
-                    new_full_total = c6.number_input(
-                        "Full Document Total (RM)",
-                        value=full_doc_val,
-                        key=f"ft_{rid}",
-                    )
-
-                    p1, p2 = st.columns(2)
-                    pct_choice = p1.selectbox(
-                        "Payment Tranche %",
-                        PAYMENT_PERCENT_OPTIONS,
-                        index=0,
-                        key=f"pct_sel_{rid}",
-                    )
-
-                    pct_map = {
-                        "100% (Full Payment)": 100.0,
-                        "50% (Deposit / 1st Tranche)": 50.0,
-                        "40% (Progress Payment)": 40.0,
-                        "30% (Deposit)": 30.0,
-                        "20% (Balance Payment)": 20.0,
-                        "10% (Retention / Final)": 10.0,
-                    }
-                    if pct_choice == "Custom %":
-                        active_pct = p2.number_input(
-                            "Custom %",
-                            min_value=1.0,
-                            max_value=100.0,
-                            value=50.0,
-                            step=5.0,
-                            key=f"cust_pct_{rid}",
-                        )
-                    else:
-                        active_pct = pct_map[pct_choice]
-                        p2.selectbox(
-                            "Payment Cycle",
-                            VALID_PRIORITIES,
-                            index=prio_i,
-                            key=f"p_{rid}",
-                        )
-
-                    if pct_choice == "Custom %":
-                        new_prio = st.selectbox(
-                            "Payment Cycle",
-                            VALID_PRIORITIES,
-                            index=prio_i,
-                            key=f"p_{rid}",
-                        )
-                    else:
-                        new_prio = st.session_state.get(f"p_{rid}", r["Priority"])
-
-                    calc_payable = round(new_full_total * (active_pct / 100.0), 2)
-                    p3, p4 = st.columns(2)
-                    new_amt = p3.number_input(
-                        "PR Payable Amount (RM)",
-                        value=calc_payable,
-                        key=f"a_{rid}_{active_pct}",
+                    st.date_input(
+                        "Expected Payment Date",
+                        value=default_urg_date,
+                        format="DD/MM/YYYY",
+                        key=f"urg_dt_{rid}",
                     )
 
-                    base_remark = str(r["Remarks"])
-                    if active_pct < 100.0 and f"[{active_pct:.0f}%" not in base_remark:
-                        display_remark = f"[{active_pct:.0f}% PAYMENT of RM {new_full_total:,.2f}] {base_remark}"
-                    else:
-                        display_remark = base_remark
-
-                    new_rem = p4.text_input(
-                        "Description / Remarks",
-                        value=display_remark,
-                        key=f"r_{rid}_{active_pct}",
+                b1, b2 = st.columns(2)
+                single_btn_txt = "Approve & Dispatch" if auto_send_email else "Approve & Generate"
+                if b1.button(single_btn_txt, key=f"gen_{rid}", type="primary", use_container_width=True):
+                    execute_batch_generation_and_email(
+                        df_cur,
+                        df_items_cur,
+                        df_cur.loc[[idx]],
+                        today_str,
+                        default_pay_date,
+                        auto_sync_pay_date,
+                        auto_send_email,
+                        cpanel_host,
+                        int(cpanel_port),
+                        cpanel_user,
+                        cpanel_pass,
+                        cpanel_ssl,
+                        cpanel_global_cc,
+                        save_webmail_sent,
                     )
 
-                    if new_prio == "Urgent":
-                        default_urg_date = parse_dd_mm_yyyy_to_date(
-                            str(r.get("Requested_Payment_Date", ""))
-                        )
-                        st.date_input(
-                            "Expected Payment Date (Urgent)",
-                            value=default_urg_date,
-                            format="DD/MM/YYYY",
-                            key=f"urg_dt_{rid}",
-                        )
-
-                    b1, b2 = st.columns(2)
-                    single_btn_txt = (
-                        "Approve & Dispatch"
-                        if auto_send_email
-                        else "Approve & Generate"
-                    )
-                    if b1.button(single_btn_txt, key=f"gen_{rid}", type="primary", use_container_width=True):
-                        execute_batch_generation_and_email(
-                            df_cur,
-                            df_items_cur,
-                            df_cur.loc[[idx]],
-                            today_str,
-                            default_pay_date,
-                            auto_sync_pay_date,
-                            auto_send_email,
-                            cpanel_host,
-                            int(cpanel_port),
-                            cpanel_user,
-                            cpanel_pass,
-                            cpanel_ssl,
-                            cpanel_global_cc,
-                            save_webmail_sent,
-                        )
-
-                    if b2.button("Archive / Skip", key=f"rej_{rid}", use_container_width=True):
-                        df_cur.at[idx, "Status"] = "REJECTED (ARCHIVED)"
-                        rem_after_rej = df_cur[
-                            df_cur["Record_ID"].isin(active_ids)
-                            & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
-                        ]
-                        if rem_after_rej.empty:
-                            st.session_state["active_batch_ids"] = []
-                            st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
-                        if save_excel_sheets(df_cur, df_items_cur):
-                            st.rerun()
+                if b2.button("Archive", key=f"rej_{rid}", use_container_width=True):
+                    df_cur.at[idx, "Status"] = "REJECTED (ARCHIVED)"
+                    rem_after_rej = df_cur[
+                        df_cur["Record_ID"].isin(active_ids)
+                        & df_cur["Status"].isin(["READY TO GENERATE", "REJECTED"])
+                    ]
+                    if rem_after_rej.empty:
+                        st.session_state["active_batch_ids"] = []
+                        st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+                    if save_excel_sheets(df_cur, df_items_cur):
+                        st.rerun()
 
     if st.session_state.get("last_batch_errors"):
         err_lines = "\n".join([f"- {e}" for e in st.session_state["last_batch_errors"]])
-        st.error(
-            f"**Attention Needed:**\n{err_lines}\n\n"
-            f"Generated forms are saved under **Audit Log & Approvals**."
-        )
+        st.error(f"**Attention Needed:**\n{err_lines}")
         st.session_state["last_batch_errors"] = []
 
     if st.session_state.get("last_email_notices"):
         for ok, notice_txt in st.session_state["last_email_notices"]:
             if ok:
-                st.success(f"Dispatched — {notice_txt}")
+                st.success(f"Sent — {notice_txt}")
             else:
                 st.warning(f"Generated (Email Pending) — {notice_txt}")
         st.session_state["last_email_notices"] = []
@@ -3610,174 +3587,160 @@ with tab_log:
     df_hist, _ = load_excel_sheets()
 
     if df_hist.empty:
-        st.info("No requisition records logged yet.")
+        st.info("No requisition records yet.")
     else:
-        with st.container(border=True):
-            st.markdown('<div class="ent-sec-hdr">Requisition Register & Filters</div>', unsafe_allow_html=True)
-            smart_query = st.text_input(
-                "Search Records",
-                placeholder="Supplier, invoice no., outlet, company, description, amount, urgent...",
-                key="tab2_smart_search",
-            )
+        st.markdown('<div class="section-title">Requisition Register</div>', unsafe_allow_html=True)
+        smart_query = st.text_input(
+            "Search",
+            placeholder="Supplier, doc no., outlet, company, description, amount, urgent...",
+            key="tab2_smart_search",
+        )
 
-            f1, f2, f3 = st.columns(3)
-            all_statuses = sorted(df_hist["Status"].dropna().unique().tolist())
-            default_statuses = (
-                ["GENERATED"]
-                if "GENERATED" in all_statuses
-                else all_statuses
-            )
-            sel_status = f1.multiselect(
-                "Status", all_statuses, default=default_statuses
-            )
-            sel_company = f2.multiselect(
-                "Company", sorted(df_hist["Paying_Company"].dropna().unique().tolist())
-            )
-            sub_dates = sorted(
-                [d for d in df_hist["Submitted_Date"].dropna().unique().tolist() if str(d).strip()],
-                reverse=True,
-            )
-            sel_sub_date = f3.multiselect(
-                "Submission Date", sub_dates, default=[today_str] if today_str in sub_dates else []
-            )
+        f1, f2, f3 = st.columns(3)
+        all_statuses = sorted(df_hist["Status"].dropna().unique().tolist())
+        default_statuses = ["GENERATED"] if "GENERATED" in all_statuses else all_statuses
+        sel_status = f1.multiselect("Status", all_statuses, default=default_statuses)
+        sel_company = f2.multiselect(
+            "Company", sorted(df_hist["Paying_Company"].dropna().unique().tolist())
+        )
+        sub_dates = sorted(
+            [d for d in df_hist["Submitted_Date"].dropna().unique().tolist() if str(d).strip()],
+            reverse=True,
+        )
+        sel_sub_date = f3.multiselect(
+            "Submission Date", sub_dates, default=[today_str] if today_str in sub_dates else []
+        )
 
-            view = df_hist.sort_values(by="Record_ID", ascending=False)
-            if sel_status:
-                view = view[view["Status"].isin(sel_status)]
-            if sel_company:
-                view = view[view["Paying_Company"].isin(sel_company)]
-            if sel_sub_date:
-                view = view[view["Submitted_Date"].astype(str).isin(sel_sub_date)]
+        view = df_hist.sort_values(by="Record_ID", ascending=False)
+        if sel_status:
+            view = view[view["Status"].isin(sel_status)]
+        if sel_company:
+            view = view[view["Paying_Company"].isin(sel_company)]
+        if sel_sub_date:
+            view = view[view["Submitted_Date"].astype(str).isin(sel_sub_date)]
 
-            if smart_query.strip():
-                tokens = [t.lower() for t in smart_query.strip().split() if t]
-                searchable_cols = [
+        if smart_query.strip():
+            tokens = [t.lower() for t in smart_query.strip().split() if t]
+            searchable_cols = [
+                "Record_ID",
+                "Status",
+                "Scan_Engine",
+                "Email_Status",
+                "Validation_Flags",
+                "Soft_Notes",
+                "Filename",
+                "Doc_Type",
+                "Doc_Date",
+                "Submitted_Date",
+                "Paying_Company",
+                "Outlet",
+                "Payee_Supplier",
+                "Doc_No",
+                "Amount_RM",
+                "Full_Doc_Total_RM",
+                "Priority",
+                "Requested_Payment_Date",
+                "Requested_By",
+                "Approved_By",
+                "Remarks",
+                "Line_Items_Summary",
+            ]
+            existing_search_cols = [c for c in searchable_cols if c in view.columns]
+            combined_blob = (
+                view[existing_search_cols]
+                .astype(str)
+                .agg(" ".join, axis=1)
+                .str.lower()
+            )
+            mask = pd.Series(True, index=view.index)
+            for tok in tokens:
+                mask = mask & combined_blob.str.contains(re.escape(tok), na=False)
+            view = view[mask]
+
+        k1, k2 = st.columns(2)
+        k1.metric("Matching Records", f"{len(view)}")
+        k2.metric("Total Amount", f"RM {float(view['Amount_RM'].fillna(0.0).sum()):,.2f}")
+
+        st.dataframe(
+            view[
+                [
                     "Record_ID",
                     "Status",
-                    "Scan_Engine",
                     "Email_Status",
-                    "Validation_Flags",
-                    "Soft_Notes",
-                    "Filename",
-                    "Doc_Type",
-                    "Doc_Date",
                     "Submitted_Date",
+                    "Doc_Date",
                     "Paying_Company",
                     "Outlet",
                     "Payee_Supplier",
                     "Doc_No",
                     "Amount_RM",
-                    "Full_Doc_Total_RM",
                     "Priority",
                     "Requested_Payment_Date",
-                    "Requested_By",
-                    "Approved_By",
                     "Remarks",
-                    "Line_Items_Summary",
                 ]
-                existing_search_cols = [c for c in searchable_cols if c in view.columns]
-                combined_blob = (
-                    view[existing_search_cols]
-                    .astype(str)
-                    .agg(" ".join, axis=1)
-                    .str.lower()
-                )
-                mask = pd.Series(True, index=view.index)
-                for tok in tokens:
-                    mask = mask & combined_blob.str.contains(re.escape(tok), na=False)
-                view = view[mask]
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
 
-            # KPI Strip for Filtered View
-            k1, k2 = st.columns(2)
-            k1.metric("Filtered Records", f"{len(view)} Item(s)")
-            k2.metric("Filtered Payable", f"RM {float(view['Amount_RM'].fillna(0.0).sum()):,.2f}")
-
-            st.dataframe(
-                view[
-                    [
-                        "Record_ID",
-                        "Status",
-                        "Email_Status",
-                        "Submitted_Date",
-                        "Doc_Date",
-                        "Paying_Company",
-                        "Outlet",
-                        "Payee_Supplier",
-                        "Doc_No",
-                        "Amount_RM",
-                        "Priority",
-                        "Requested_Payment_Date",
-                        "Remarks",
-                    ]
-                ],
-                use_container_width=True,
-                hide_index=True,
-            )
-
-        # Management Export Strip
         gen_forms = view[view["Status"] == "GENERATED"]
         if not view.empty:
-            with st.container(border=True):
-                st.markdown('<div class="ent-sec-hdr">Management Approval Pack</div>', unsafe_allow_html=True)
-                batch_desc = (
-                    ", ".join(sel_sub_date)
-                    if sel_sub_date
-                    else f"Filtered Records ({now_my().strftime('%d.%m.%Y')})"
-                )
-                approval_xlsx_bytes = build_approval_listing_excel(
-                    view, default_requester, default_approver, batch_desc
-                )
+            st.markdown('<div class="section-title">Export & Summary</div>', unsafe_allow_html=True)
+            batch_desc = (
+                ", ".join(sel_sub_date)
+                if sel_sub_date
+                else f"Filtered Records ({now_my().strftime('%d.%m.%Y')})"
+            )
+            approval_xlsx_bytes = build_approval_listing_excel(
+                view, default_requester, default_approver, batch_desc
+            )
 
-                dl1, dl2, dl3 = st.columns(3)
-                dl1.download_button(
-                    label=f"Approval Listing (.XLSX)",
-                    data=approval_xlsx_bytes,
-                    file_name=f"Payment_Approval_Listing_{now_my().strftime('%Y%m%d')}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    type="primary",
+            dl1, dl2, dl3 = st.columns(3)
+            dl1.download_button(
+                label="Approval Listing (.XLSX)",
+                data=approval_xlsx_bytes,
+                file_name=f"Payment_Approval_Listing_{now_my().strftime('%Y%m%d')}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True,
+            )
+
+            if not gen_forms.empty:
+                zip_buf = io.BytesIO()
+                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for _, row in gen_forms.iterrows():
+                        fp = ensure_local_file_from_drive(
+                            str(row["Excel_Form_File"]), OUTPUT_DIR.name
+                        )
+                        if fp.exists():
+                            zf.write(fp, arcname=fp.name)
+                dl2.download_button(
+                    label=f"PR Forms (.ZIP • {len(gen_forms)})",
+                    data=zip_buf.getvalue(),
+                    file_name=f"Parenthood_PR_Forms_{now_my().strftime('%Y%m%d')}.zip",
+                    mime="application/zip",
                     use_container_width=True,
                 )
 
-                if not gen_forms.empty:
-                    zip_buf = io.BytesIO()
-                    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                        for _, row in gen_forms.iterrows():
-                            fp = ensure_local_file_from_drive(
-                                str(row["Excel_Form_File"]), OUTPUT_DIR.name
-                            )
-                            if fp.exists():
-                                zf.write(fp, arcname=fp.name)
-                    dl2.download_button(
-                        label=f"All PR Forms (.ZIP — {len(gen_forms)})",
-                        data=zip_buf.getvalue(),
-                        file_name=f"Parenthood_PR_Forms_{now_my().strftime('%Y%m%d')}.zip",
-                        mime="application/zip",
+            if LOG_EXCEL_FILE.exists():
+                with open(LOG_EXCEL_FILE, "rb") as f_log:
+                    dl3.download_button(
+                        label="Master Log (.XLSX)",
+                        data=f_log.read(),
+                        file_name=f"My_Submission_Log_{now_my().strftime('%Y%m%d')}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         use_container_width=True,
                     )
 
-                if LOG_EXCEL_FILE.exists():
-                    with open(LOG_EXCEL_FILE, "rb") as f_log:
-                        dl3.download_button(
-                            label="Full Master Log (.XLSX)",
-                            data=f_log.read(),
-                            file_name=f"My_Submission_Log_{now_my().strftime('%Y%m%d')}.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            use_container_width=True,
-                        )
+            with st.expander("Text Summary", expanded=False):
+                summary_text = build_approval_text_summary(view, batch_desc)
+                st.code(summary_text, language=None)
 
-                with st.expander("WhatsApp / Email Text Summary", expanded=False):
-                    summary_text = build_approval_text_summary(view, batch_desc)
-                    st.code(summary_text, language=None)
-
-        # Secondary Tools (Collapsed by default for clean UI)
         merge_candidates = df_hist[
             ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
         ].sort_values(by="Record_ID", ascending=False)
         if len(merge_candidates) >= 2:
-            with st.expander("Combine / Merge 2+ Records into 1 PR", expanded=False):
-                st.caption(
-                    "Sums amounts, combines document numbers, and merges source PDF/image files into one PDF."
-                )
+            with st.expander("Merge Records into One PR", expanded=False):
                 merge_map = {
                     f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
                         r["Record_ID"]
@@ -3785,7 +3748,7 @@ with tab_log:
                     for _, r in merge_candidates.iterrows()
                 }
                 chosen_merge_labels = st.multiselect(
-                    "Select 2 or more records to merge",
+                    "Select 2 or more records",
                     options=list(merge_map.keys()),
                     key="tab2_merge_select",
                 )
@@ -3804,12 +3767,12 @@ with tab_log:
                 )
                 m_chk1, m_chk2 = st.columns(2)
                 gen_merged_now = m_chk1.checkbox(
-                    "Generate PR Form immediately",
+                    "Generate PR form",
                     value=True,
                     key="tab2_merge_gen_now",
                 )
                 email_merged_now = m_chk2.checkbox(
-                    "Dispatch email immediately",
+                    "Send email now",
                     value=False,
                     key="tab2_merge_email_now",
                 )
@@ -3977,7 +3940,7 @@ with tab_log:
                     options=list(regen_map.keys()),
                 )
                 send_on_regen = st.checkbox(
-                    "Also dispatch email after generating",
+                    "Send email after generating",
                     value=False,
                     key="send_on_regen_chk",
                 )
@@ -4030,7 +3993,7 @@ with tab_log:
                         st.rerun()
 
         if not gen_forms.empty:
-            with st.expander("Batch Dispatch / Resend Emails", expanded=False):
+            with st.expander("Batch Send / Resend Emails", expanded=False):
                 rec_map = {
                     f"#{int(r['Record_ID'])} — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f} [{r.get('Email_Status', '')}]": int(
                         r["Record_ID"]
@@ -4045,12 +4008,12 @@ with tab_log:
                     ).startswith("SENT")
                 ]
                 chosen_labels = st.multiselect(
-                    "Select Generated PR(s) to Dispatch",
+                    "Select PR(s) to send",
                     options=list(rec_map.keys()),
                     default=unsent_defaults if unsent_defaults else list(rec_map.keys())[:1],
                 )
                 if st.button(
-                    f"Dispatch {len(chosen_labels)} Form(s) to Accounts",
+                    f"Send {len(chosen_labels)} Form(s)",
                     key="batch_resend_email_btn",
                     disabled=not chosen_labels,
                     use_container_width=True,
@@ -4084,13 +4047,13 @@ with tab_log:
                             st.error(f"#{rid}: {msg}")
                     save_excel_sheets(df_hist, df_items_tmp)
 
-            with st.expander("Individual PR Downloads & Source Viewer", expanded=False):
+            with st.expander("File Downloads & Source Viewer", expanded=False):
                 record_options = [
                     f"#{int(r['Record_ID'])} — {r['Payee_Supplier']} ({r['Doc_No']}) | {r['Filename']}"
                     for _, r in view.iterrows()
                 ]
                 if record_options:
-                    chosen_rec = st.selectbox("Inspect Record", record_options)
+                    chosen_rec = st.selectbox("Record", record_options)
                     chosen_id = int(chosen_rec.split("—")[0].replace("#", "").strip())
                     rec_row = view[view["Record_ID"] == chosen_id].iloc[0]
 
@@ -4116,70 +4079,65 @@ with tab_log:
                     if src_path.exists():
                         render_document_viewer(src_path.read_bytes(), str(rec_row["Filename"]), height=560)
                     else:
-                        st.info("No source invoice file attached for this record.")
+                        st.info("No source document attached.")
 
 # ================= TAB 3: ITEM PRICE BENCHMARK HISTORY =================
 with tab_prices:
-    with st.container(border=True):
-        st.markdown('<div class="ent-sec-hdr">Approved Unit Price Benchmarks</div>', unsafe_allow_html=True)
-        _, df_prices = load_excel_sheets()
-        if df_prices.empty:
-            st.info("Line items are recorded automatically once requisitions are generated.")
-        else:
-            search_item = st.text_input(
-                "Filter Item Description",
-                placeholder="e.g. RCCB, CAT6, LED, Chemical wash",
-            )
-            p_view = df_prices.sort_values(by="Record_ID", ascending=False)
-            if search_item:
-                p_view = p_view[
-                    p_view["Item_Description"]
-                    .astype(str)
-                    .str.contains(search_item, case=False, na=False)
-                ]
-            st.dataframe(p_view, use_container_width=True, hide_index=True)
+    st.markdown('<div class="section-title">Unit Price History</div>', unsafe_allow_html=True)
+    _, df_prices = load_excel_sheets()
+    if df_prices.empty:
+        st.info("Price history builds automatically as requisitions are generated.")
+    else:
+        search_item = st.text_input(
+            "Filter Item",
+            placeholder="e.g. RCCB, CAT6, LED, Chemical wash",
+        )
+        p_view = df_prices.sort_values(by="Record_ID", ascending=False)
+        if search_item:
+            p_view = p_view[
+                p_view["Item_Description"]
+                .astype(str)
+                .str.contains(search_item, case=False, na=False)
+            ]
+        st.dataframe(p_view, use_container_width=True, hide_index=True)
 
 # ================= TAB 4: ACCOUNTS EMAIL ROUTING =================
 with tab_routing:
-    with st.container(border=True):
-        st.markdown('<div class="ent-sec-hdr">Entity to Accounts PIC Email Routing</div>', unsafe_allow_html=True)
-        st.caption(
-            "Configure recipient email addresses per Parenthood entity (separate multiple emails with commas)."
+    st.markdown('<div class="section-title">Accounts Email Routing</div>', unsafe_allow_html=True)
+    st.caption("Set recipient addresses per entity (separate multiple addresses with commas).")
+    routing_data = load_email_routing()
+    updated_routing = {}
+
+    for i, comp in enumerate(VALID_COMPANIES):
+        allowed_str = ", ".join(get_allowed_outlets_for_company(comp))
+        st.markdown(f"**{comp}** — _{allowed_str}_")
+        c_to, c_cc = st.columns(2)
+        to_val = c_to.text_input(
+            "To",
+            value=routing_data.get(comp, {}).get("to", ""),
+            key=f"route_to_{i}",
+            placeholder="accounts@theparenthood.com.my",
         )
-        routing_data = load_email_routing()
-        updated_routing = {}
+        cc_val = c_cc.text_input(
+            "CC",
+            value=routing_data.get(comp, {}).get("cc", ""),
+            key=f"route_cc_{i}",
+            placeholder="finance@theparenthood.com.my",
+        )
+        updated_routing[comp] = {"to": to_val.strip(), "cc": cc_val.strip()}
 
-        for i, comp in enumerate(VALID_COMPANIES):
-            allowed_str = ", ".join(get_allowed_outlets_for_company(comp))
-            with st.container(border=True):
-                st.markdown(f"**{comp}** &nbsp;·&nbsp; _{allowed_str}_")
-                c_to, c_cc = st.columns(2)
-                to_val = c_to.text_input(
-                    "To (Accounts PIC)",
-                    value=routing_data.get(comp, {}).get("to", ""),
-                    key=f"route_to_{i}",
-                    placeholder="accounts@theparenthood.com.my",
-                )
-                cc_val = c_cc.text_input(
-                    "CC (Optional)",
-                    value=routing_data.get(comp, {}).get("cc", ""),
-                    key=f"route_cc_{i}",
-                    placeholder="finance@theparenthood.com.my",
-                )
-                updated_routing[comp] = {"to": to_val.strip(), "cc": cc_val.strip()}
-
-        if st.button("Save Routing Configuration", type="primary", use_container_width=True):
-            save_email_routing(updated_routing)
-            st.success("Routing rules saved.")
+    if st.button("Save Routing", type="primary", use_container_width=True):
+        save_email_routing(updated_routing)
+        st.success("Routing saved.")
 
 # ================= TAB 5: PETTY CASH & CLAIM TRACKER =================
 with tab_petty_cash:
     df_funds, df_entries = load_petty_cash_sheets()
 
-    with st.expander("New Petty Cash / Claim Period", expanded=df_funds.empty):
+    with st.expander("New Claim Fund / Period", expanded=df_funds.empty):
         nf1, nf2 = st.columns(2)
         new_fund_title = nf1.text_input(
-            "Fund / Tracker Name",
+            "Fund Name",
             placeholder="e.g. Toppen Petty Cash - Dec 2026",
             key="pc_new_fund_title",
         )
@@ -4200,7 +4158,7 @@ with tab_petty_cash:
             key="pc_new_fund_comp",
         )
         new_fund_period = nf4.text_input(
-            "Month / Period Label",
+            "Month / Period",
             value=now_my().strftime("%b %Y"),
             key="pc_new_fund_period",
         )
@@ -4218,9 +4176,9 @@ with tab_petty_cash:
             key="pc_new_fund_bf",
         )
 
-        if st.button("Create Petty Cash Fund", type="primary", key="pc_create_fund_btn", use_container_width=True):
+        if st.button("Create Fund", type="primary", key="pc_create_fund_btn", use_container_width=True):
             if not _clean_cell_str(new_fund_title):
-                st.error("Enter a Fund / Tracker Name first.")
+                st.error("Enter a Fund Name first.")
             else:
                 next_fid = int(df_funds["Fund_ID"].max()) + 1 if not df_funds.empty else 1
                 new_f_row = {
@@ -4244,15 +4202,14 @@ with tab_petty_cash:
                     st.rerun()
 
     if not df_funds.empty:
+        st.markdown('<div class="section-title">Active Fund & Balances</div>', unsafe_allow_html=True)
         df_funds_sorted = df_funds.sort_values(by="Fund_ID", ascending=False)
         fund_options = {
-            f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']} ({r['Outlet']})": int(
-                r["Fund_ID"]
-            )
+            f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']}": int(r["Fund_ID"])
             for _, r in df_funds_sorted.iterrows()
         }
         selected_fund_lbl = st.selectbox(
-            "Active Petty Cash / Claim Ledger",
+            "Fund",
             options=list(fund_options.keys()),
             key="pc_active_fund_sel",
         )
@@ -4261,23 +4218,32 @@ with tab_petty_cash:
         cur_fund = df_funds.loc[f_idx].to_dict()
         is_open = _clean_cell_str(cur_fund.get("Status")).upper() == "OPEN"
 
+        st.markdown(
+            f'<div class="fund-summary-bar">'
+            f'<strong>{_clean_cell_str(cur_fund.get("Company"))}</strong> &middot; '
+            f'<strong>{_clean_cell_str(cur_fund.get("Outlet"))}</strong> &middot; '
+            f'Period: <strong>{_clean_cell_str(cur_fund.get("Period_Label"))}</strong> ({_clean_cell_str(cur_fund.get("Period_Date"))}) &middot; '
+            f'Status: <strong>{_clean_cell_str(cur_fund.get("Status"))}</strong>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
         fund_entries = df_entries[df_entries["Fund_ID"] == sel_fid].copy()
         bf_amt = float(cur_fund.get("BF_Balance_RM") or 0.0)
         tot_in = float(fund_entries["RM_In"].sum()) if not fund_entries.empty else 0.0
         tot_out = float(fund_entries["RM_Out"].sum()) if not fund_entries.empty else 0.0
         closing_bal = round(bf_amt + tot_in - tot_out, 2)
 
-        # 2x2 KPI Metric Grid
         row_m1, row_m2 = st.columns(2)
         row_m1.metric("B/F Opening", f"RM {bf_amt:,.2f}")
         row_m2.metric("Total IN", f"RM {tot_in:,.2f}")
 
         row_m3, row_m4 = st.columns(2)
         row_m3.metric("Total OUT", f"RM {tot_out:,.2f}")
-        row_m4.metric("Current Balance", f"RM {closing_bal:,.2f}")
+        row_m4.metric("Balance", f"RM {closing_bal:,.2f}")
 
         if is_open:
-            with st.expander("Edit B/F Opening Balance & Period Details", expanded=False):
+            with st.expander("Edit B/F & Period Header", expanded=False):
                 ub1, ub2 = st.columns(2)
                 edit_bf = ub1.number_input(
                     "B/F Opening Balance (RM)",
@@ -4286,7 +4252,7 @@ with tab_petty_cash:
                     key=f"pc_edit_bf_{sel_fid}",
                 )
                 edit_period = ub2.text_input(
-                    "Month / Period Label",
+                    "Month / Period",
                     value=_clean_cell_str(cur_fund.get("Period_Label")),
                     key=f"pc_edit_per_{sel_fid}",
                 )
@@ -4295,317 +4261,311 @@ with tab_petty_cash:
                     value=_clean_cell_str(cur_fund.get("Period_Date")),
                     key=f"pc_edit_pdt_{sel_fid}",
                 )
-                if st.button("Save Changes", key=f"pc_save_bf_{sel_fid}", use_container_width=True):
+                if st.button("Save Header", key=f"pc_save_bf_{sel_fid}", use_container_width=True):
                     df_funds.at[f_idx, "BF_Balance_RM"] = float(edit_bf)
                     df_funds.at[f_idx, "Period_Label"] = _clean_cell_str(edit_period)
                     df_funds.at[f_idx, "Period_Date"] = _clean_cell_str(edit_pdate)
                     if save_petty_cash_sheets(df_funds, df_entries):
-                        st.success("Updated opening balance and period header.")
+                        st.success("Header updated.")
                         st.rerun()
 
-            with st.container(border=True):
-                st.markdown('<div class="ent-sec-hdr">Record Claim / Top-Up Entry</div>', unsafe_allow_html=True)
-                use_cam = st.checkbox(
-                    "Open Camera to Snap Receipt",
-                    value=False,
-                    key=f"pc_cam_toggle_{sel_fid}",
-                )
-                cam_photo = (
-                    st.camera_input("Snap Receipt Photo", key=f"pc_cam_{sel_fid}")
-                    if use_cam
-                    else None
-                )
-                up_receipt = st.file_uploader(
-                    "Upload Receipt / Slip (Auto-Scans on Upload)",
-                    type=["pdf", "jpg", "jpeg", "png"],
-                    key=f"pc_up_{sel_fid}",
-                )
+            st.markdown('<div class="section-title">Add Entry</div>', unsafe_allow_html=True)
+            use_cam = st.checkbox(
+                "Open Camera",
+                value=False,
+                key=f"pc_cam_toggle_{sel_fid}",
+            )
+            cam_photo = (
+                st.camera_input("Snap Receipt", key=f"pc_cam_{sel_fid}")
+                if use_cam
+                else None
+            )
+            up_receipt = st.file_uploader(
+                "Upload Receipt (Auto-Scan)",
+                type=["pdf", "jpg", "jpeg", "png"],
+                key=f"pc_up_{sel_fid}",
+            )
 
-                receipt_source = cam_photo or up_receipt
-                if receipt_source is not None:
-                    r_bytes = receipt_source.getvalue()
-                    r_name = getattr(
-                        receipt_source,
-                        "name",
-                        f"Snap_{now_my().strftime('%Y%m%d_%H%M%S')}.jpg",
-                    )
-                    file_sig = f"{sel_fid}:{r_name}:{len(r_bytes)}"
-                    if st.session_state.get(f"pc_last_auto_sig_{sel_fid}") != file_sig:
-                        st.session_state[f"pc_last_auto_sig_{sel_fid}"] = file_sig
-                        keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
-                        if not keys_list and not groq_api_key.strip():
-                            st.error("Enter at least one API Key in the left sidebar first.")
-                        else:
-                            with st.spinner("Auto-scanning receipt..."):
-                                _, _, _, parsed_rcpt, err_rcpt = scan_single_file_worker(
-                                    0,
-                                    r_name,
-                                    r_bytes,
-                                    keys_list,
-                                    groq_api_key.strip(),
-                                    VALID_COMPANIES,
-                                    VALID_OUTLETS,
-                                )
-                            if parsed_rcpt:
-                                reconcile_discounts(parsed_rcpt)
-                                prev_seq = int(
-                                    st.session_state.get(f"pc_draft_{sel_fid}", {}).get("scan_seq", 0)
-                                )
-                                st.session_state[f"pc_draft_{sel_fid}"] = {
-                                    "scan_seq": prev_seq + 1,
-                                    "mode": "Expense Claim (- RM OUT)",
-                                    "date": _clean_cell_str(parsed_rcpt.get("normalized_date_dd_mm_yyyy"))
-                                    if _clean_cell_str(parsed_rcpt.get("normalized_date_dd_mm_yyyy")).upper() != "MISSING"
-                                    else today_str,
-                                    "desc": f"{_clean_cell_str(parsed_rcpt.get('payee_supplier'))} - {clean_description_text(str(parsed_rcpt.get('item_summary', '')))}".strip(" -"),
-                                    "rm_in": 0.0,
-                                    "rm_out": float(parsed_rcpt.get("grand_total_payable_rm") or 0.0),
-                                    "filename": r_name,
-                                    "bytes": r_bytes,
-                                    "engine": str(parsed_rcpt.get("_scan_engine", "AI")),
-                                }
-                                st.rerun()
-                            else:
-                                st.error(f"Auto-scan failed: {err_rcpt}")
-
-                draft_data = st.session_state.get(f"pc_draft_{sel_fid}", {})
-                draft_nonce = f"{draft_data.get('filename', 'manual')}_{draft_data.get('scan_seq', 0)}"
-                default_mode = draft_data.get("mode", "Expense Claim (- RM OUT)")
-                entry_mode = st.radio(
-                    "Transaction Type",
-                    ["Expense Claim (- RM OUT)", "Reimbursement / Top-Up (+ RM IN)"],
-                    index=0 if default_mode.startswith("Expense") else 1,
-                    horizontal=True,
-                    key=f"pc_entry_mode_{sel_fid}_{draft_nonce}",
+            receipt_source = cam_photo or up_receipt
+            if receipt_source is not None:
+                r_bytes = receipt_source.getvalue()
+                r_name = getattr(
+                    receipt_source,
+                    "name",
+                    f"Snap_{now_my().strftime('%Y%m%d_%H%M%S')}.jpg",
                 )
-
-                e1, e2 = st.columns(2)
-                in_date = e1.text_input(
-                    "Date (DD.MM.YYYY)",
-                    value=draft_data.get("date", today_str),
-                    key=f"pc_in_dt_{sel_fid}_{draft_nonce}",
-                )
-                if entry_mode.startswith("Expense"):
-                    prefill_amt = float(draft_data.get("rm_out", 0.0) or 0.0)
-                    in_amt = e2.number_input(
-                        "Amount — RM (OUT)",
-                        min_value=0.0,
-                        value=prefill_amt,
-                        step=5.0,
-                        key=f"pc_in_amt_out_{sel_fid}_{draft_nonce}",
-                    )
-                    in_rm_in, in_rm_out = 0.0, float(in_amt)
-                else:
-                    prefill_amt = float(draft_data.get("rm_in", 0.0) or 0.0)
-                    in_amt = e2.number_input(
-                        "Amount — RM (IN)",
-                        min_value=0.0,
-                        value=prefill_amt,
-                        step=10.0,
-                        key=f"pc_in_amt_in_{sel_fid}_{draft_nonce}",
-                    )
-                    in_rm_in, in_rm_out = float(in_amt), 0.0
-
-                in_desc = st.text_input(
-                    "Description",
-                    value=draft_data.get("desc", ""),
-                    placeholder="e.g. Mr DIY - Cable ties & screws / Float reimbursement",
-                    key=f"pc_in_desc_{sel_fid}_{draft_nonce}",
-                )
-
-                if st.button("Add Entry to Ledger", type="primary", key=f"pc_add_entry_btn_{sel_fid}", use_container_width=True):
-                    if not _clean_cell_str(in_desc):
-                        st.error("Enter Description first.")
-                    elif float(in_rm_in) <= 0 and float(in_rm_out) <= 0:
-                        st.error("Enter an amount greater than 0.00.")
+                file_sig = f"{sel_fid}:{r_name}:{len(r_bytes)}"
+                if st.session_state.get(f"pc_last_auto_sig_{sel_fid}") != file_sig:
+                    st.session_state[f"pc_last_auto_sig_{sel_fid}"] = file_sig
+                    keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
+                    if not keys_list and not groq_api_key.strip():
+                        st.error("Enter at least one API Key in the sidebar first.")
                     else:
-                        next_eid = int(df_entries["Entry_ID"].max()) + 1 if not df_entries.empty else 1
-                        saved_rcpt_path = ""
-                        rcpt_fname = draft_data.get("filename", "")
-                        if draft_data.get("bytes"):
-                            safe_r_name = f"PC_{sel_fid}_{next_eid}_{Path(rcpt_fname).name}"
-                            dest_r = UPLOAD_ARCHIVE_DIR / safe_r_name
-                            dest_r.write_bytes(draft_data["bytes"])
-                            gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
-                            saved_rcpt_path = str(dest_r)
+                        with st.spinner("Scanning receipt..."):
+                            _, _, _, parsed_rcpt, err_rcpt = scan_single_file_worker(
+                                0,
+                                r_name,
+                                r_bytes,
+                                keys_list,
+                                groq_api_key.strip(),
+                                VALID_COMPANIES,
+                                VALID_OUTLETS,
+                            )
+                        if parsed_rcpt:
+                            reconcile_discounts(parsed_rcpt)
+                            prev_seq = int(
+                                st.session_state.get(f"pc_draft_{sel_fid}", {}).get("scan_seq", 0)
+                            )
+                            st.session_state[f"pc_draft_{sel_fid}"] = {
+                                "scan_seq": prev_seq + 1,
+                                "mode": "Expense Claim (- RM OUT)",
+                                "date": _clean_cell_str(parsed_rcpt.get("normalized_date_dd_mm_yyyy"))
+                                if _clean_cell_str(parsed_rcpt.get("normalized_date_dd_mm_yyyy")).upper() != "MISSING"
+                                else today_str,
+                                "desc": f"{_clean_cell_str(parsed_rcpt.get('payee_supplier'))} - {clean_description_text(str(parsed_rcpt.get('item_summary', '')))}".strip(" -"),
+                                "rm_in": 0.0,
+                                "rm_out": float(parsed_rcpt.get("grand_total_payable_rm") or 0.0),
+                                "filename": r_name,
+                                "bytes": r_bytes,
+                                "engine": str(parsed_rcpt.get("_scan_engine", "AI")),
+                            }
+                            st.rerun()
+                        else:
+                            st.error(f"Scan failed: {err_rcpt}")
 
-                        new_e_row = {
-                            "Entry_ID": next_eid,
-                            "Fund_ID": sel_fid,
-                            "Entry_Date": _clean_cell_str(in_date) or today_str,
-                            "Description": _clean_cell_str(in_desc),
-                            "RM_In": float(in_rm_in),
-                            "RM_Out": float(in_rm_out),
-                            "Filename": rcpt_fname,
-                            "Source_File_Path": saved_rcpt_path,
-                            "Scan_Engine": draft_data.get("engine", "Manual"),
-                        }
-                        df_entries_up = pd.concat([df_entries, pd.DataFrame([new_e_row])], ignore_index=True)
+            draft_data = st.session_state.get(f"pc_draft_{sel_fid}", {})
+            draft_nonce = f"{draft_data.get('filename', 'manual')}_{draft_data.get('scan_seq', 0)}"
+            default_mode = draft_data.get("mode", "Expense Claim (- RM OUT)")
+            entry_mode = st.radio(
+                "Entry Type",
+                ["Expense Claim (- RM OUT)", "Reimbursement / Top-Up (+ RM IN)"],
+                index=0 if default_mode.startswith("Expense") else 1,
+                horizontal=True,
+                key=f"pc_entry_mode_{sel_fid}_{draft_nonce}",
+            )
+
+            e1, e2 = st.columns(2)
+            in_date = e1.text_input(
+                "Date (DD.MM.YYYY)",
+                value=draft_data.get("date", today_str),
+                key=f"pc_in_dt_{sel_fid}_{draft_nonce}",
+            )
+            if entry_mode.startswith("Expense"):
+                prefill_amt = float(draft_data.get("rm_out", 0.0) or 0.0)
+                in_amt = e2.number_input(
+                    "RM (OUT)",
+                    min_value=0.0,
+                    value=prefill_amt,
+                    step=5.0,
+                    key=f"pc_in_amt_out_{sel_fid}_{draft_nonce}",
+                )
+                in_rm_in, in_rm_out = 0.0, float(in_amt)
+            else:
+                prefill_amt = float(draft_data.get("rm_in", 0.0) or 0.0)
+                in_amt = e2.number_input(
+                    "RM (IN)",
+                    min_value=0.0,
+                    value=prefill_amt,
+                    step=10.0,
+                    key=f"pc_in_amt_in_{sel_fid}_{draft_nonce}",
+                )
+                in_rm_in, in_rm_out = float(in_amt), 0.0
+
+            in_desc = st.text_input(
+                "Description",
+                value=draft_data.get("desc", ""),
+                placeholder="Supplier & item or float reimbursement",
+                key=f"pc_in_desc_{sel_fid}_{draft_nonce}",
+            )
+
+            if st.button("Add Entry", type="primary", key=f"pc_add_entry_btn_{sel_fid}", use_container_width=True):
+                if not _clean_cell_str(in_desc):
+                    st.error("Enter Description first.")
+                elif float(in_rm_in) <= 0 and float(in_rm_out) <= 0:
+                    st.error("Enter an amount greater than 0.00.")
+                else:
+                    next_eid = int(df_entries["Entry_ID"].max()) + 1 if not df_entries.empty else 1
+                    saved_rcpt_path = ""
+                    rcpt_fname = draft_data.get("filename", "")
+                    if draft_data.get("bytes"):
+                        safe_r_name = f"PC_{sel_fid}_{next_eid}_{Path(rcpt_fname).name}"
+                        dest_r = UPLOAD_ARCHIVE_DIR / safe_r_name
+                        dest_r.write_bytes(draft_data["bytes"])
+                        gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                        saved_rcpt_path = str(dest_r)
+
+                    new_e_row = {
+                        "Entry_ID": next_eid,
+                        "Fund_ID": sel_fid,
+                        "Entry_Date": _clean_cell_str(in_date) or today_str,
+                        "Description": _clean_cell_str(in_desc),
+                        "RM_In": float(in_rm_in),
+                        "RM_Out": float(in_rm_out),
+                        "Filename": rcpt_fname,
+                        "Source_File_Path": saved_rcpt_path,
+                        "Scan_Engine": draft_data.get("engine", "Manual"),
+                    }
+                    df_entries_up = pd.concat([df_entries, pd.DataFrame([new_e_row])], ignore_index=True)
+                    if save_petty_cash_sheets(df_funds, df_entries_up):
+                        st.session_state.pop(f"pc_draft_{sel_fid}", None)
+                        st.session_state.pop(f"pc_last_auto_sig_{sel_fid}", None)
+                        st.success("Entry added.")
+                        st.rerun()
+
+        st.markdown('<div class="section-title">Running Ledger</div>', unsafe_allow_html=True)
+        if fund_entries.empty:
+            st.info(f"No entries yet. B/F is **RM {bf_amt:,.2f}**.")
+        else:
+            ledger_rows = [
+                {
+                    "ID": 0,
+                    "Date": _clean_cell_str(cur_fund.get("Period_Date")),
+                    "Description": "B/F",
+                    "RM (IN)": 0.0,
+                    "RM (OUT)": 0.0,
+                    "BALANCE": bf_amt,
+                    "Receipt": "",
+                }
+            ]
+            run_b = bf_amt
+            for _, er in fund_entries.iterrows():
+                r_in = float(er.get("RM_In") or 0.0)
+                r_out = float(er.get("RM_Out") or 0.0)
+                run_b = round(run_b + r_in - r_out, 2)
+                ledger_rows.append(
+                    {
+                        "ID": int(er["Entry_ID"]),
+                        "Date": _clean_cell_str(er.get("Entry_Date")),
+                        "Description": _clean_cell_str(er.get("Description")),
+                        "RM (IN)": r_in,
+                        "RM (OUT)": r_out,
+                        "BALANCE": run_b,
+                        "Receipt": _clean_cell_str(er.get("Filename")),
+                    }
+                )
+            st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
+
+            if is_open:
+                with st.expander("Remove Entry", expanded=False):
+                    del_opts = {
+                        f"#{int(r['Entry_ID'])} — {r['Entry_Date']} | {r['Description']} (Out: RM {float(r['RM_Out']):,.2f} / In: RM {float(r['RM_In']):,.2f})": int(
+                            r["Entry_ID"]
+                        )
+                        for _, r in fund_entries.iterrows()
+                    }
+                    del_sel = st.selectbox(
+                        "Entry",
+                        options=["(None)"] + list(del_opts.keys()),
+                        key=f"pc_del_sel_{sel_fid}",
+                    )
+                    if del_sel != "(None)" and st.button("Delete Entry", key=f"pc_del_btn_{sel_fid}", use_container_width=True):
+                        del_eid = del_opts[del_sel]
+                        df_entries_up = df_entries[df_entries["Entry_ID"] != del_eid]
                         if save_petty_cash_sheets(df_funds, df_entries_up):
-                            st.session_state.pop(f"pc_draft_{sel_fid}", None)
-                            st.session_state.pop(f"pc_last_auto_sig_{sel_fid}", None)
-                            st.success("Entry recorded.")
+                            st.success("Entry deleted.")
                             st.rerun()
 
-        # --- DISPLAY RUNNING LEDGER TABLE ---
-        with st.container(border=True):
-            st.markdown('<div class="ent-sec-hdr">Statement Ledger</div>', unsafe_allow_html=True)
-            if fund_entries.empty:
-                st.info(f"No transactions yet. B/F Opening Balance is **RM {bf_amt:,.2f}**.")
-            else:
-                ledger_rows = [
-                    {
-                        "Entry_ID": 0,
-                        "Date": _clean_cell_str(cur_fund.get("Period_Date")),
-                        "Description": "B/F",
-                        "RM (IN)": 0.0,
-                        "RM (OUT)": 0.0,
-                        "BALANCE": bf_amt,
-                        "Receipt": "",
-                    }
+        st.markdown('<div class="section-title">Finalize & Export</div>', unsafe_allow_html=True)
+        carry_next = st.checkbox(
+            f"Carry Closing Balance (RM {closing_bal:,.2f}) forward as next B/F",
+            value=True,
+            key=f"pc_carry_chk_{sel_fid}",
+        )
+
+        fin_btn_lbl = (
+            "Finalize & Export (.XLSX + .PDF + Receipts)"
+            if is_open
+            else "Re-Export (.XLSX + .PDF + Receipts)"
+        )
+        if st.button(fin_btn_lbl, type="primary", key=f"pc_finalize_btn_{sel_fid}", use_container_width=True):
+            try:
+                xlsx_out_path = generate_petty_cash_claim_excel(cur_fund, fund_entries)
+                pdf_out_path = generate_petty_cash_claim_pdf(cur_fund, fund_entries)
+
+                rcpt_paths = [
+                    _clean_cell_str(er.get("Source_File_Path"))
+                    for _, er in fund_entries.iterrows()
+                    if _clean_cell_str(er.get("Source_File_Path"))
                 ]
-                run_b = bf_amt
-                for _, er in fund_entries.iterrows():
-                    r_in = float(er.get("RM_In") or 0.0)
-                    r_out = float(er.get("RM_Out") or 0.0)
-                    run_b = round(run_b + r_in - r_out, 2)
-                    ledger_rows.append(
-                        {
-                            "Entry_ID": int(er["Entry_ID"]),
-                            "Date": _clean_cell_str(er.get("Entry_Date")),
-                            "Description": _clean_cell_str(er.get("Description")),
-                            "RM (IN)": r_in,
-                            "RM (OUT)": r_out,
-                            "BALANCE": run_b,
-                            "Receipt": _clean_cell_str(er.get("Filename")),
-                        }
+                merged_rcpt_path = ""
+                if rcpt_paths:
+                    safe_t = "".join(
+                        c for c in _clean_cell_str(cur_fund.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
+                    ).strip().replace(" ", "_")
+                    merged_rcpt_path = merge_source_documents(
+                        rcpt_paths,
+                        f"Receipts_{sel_fid}_{safe_t}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
+                        out_dir=PETTY_CASH_OUTPUT_DIR,
                     )
-                st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
 
-                if is_open:
-                    with st.expander("Remove Entry", expanded=False):
-                        del_opts = {
-                            f"#{int(r['Entry_ID'])} — {r['Entry_Date']} | {r['Description']} (Out: RM {float(r['RM_Out']):,.2f} / In: RM {float(r['RM_In']):,.2f})": int(
-                                r["Entry_ID"]
-                            )
-                            for _, r in fund_entries.iterrows()
-                        }
-                        del_sel = st.selectbox(
-                            "Select entry to remove",
-                            options=["(None)"] + list(del_opts.keys()),
-                            key=f"pc_del_sel_{sel_fid}",
-                        )
-                        if del_sel != "(None)" and st.button("Delete Selected Entry", key=f"pc_del_btn_{sel_fid}", use_container_width=True):
-                            del_eid = del_opts[del_sel]
-                            df_entries_up = df_entries[df_entries["Entry_ID"] != del_eid]
-                            if save_petty_cash_sheets(df_funds, df_entries_up):
-                                st.success("Deleted entry.")
-                                st.rerun()
+                df_funds.at[f_idx, "Status"] = "FINALIZED"
+                df_funds.at[f_idx, "Finalized_Date"] = today_str
+                df_funds.at[f_idx, "Export_XLSX"] = str(xlsx_out_path)
+                df_funds.at[f_idx, "Export_PDF"] = str(pdf_out_path)
+                df_funds.at[f_idx, "Merged_Receipts_PDF"] = str(merged_rcpt_path)
 
-        # --- FINALIZE & EXPORT (.XLSX, .PDF, COMBINED RECEIPTS) ---
-        with st.container(border=True):
-            st.markdown('<div class="ent-sec-hdr">Period Close & Export Pack</div>', unsafe_allow_html=True)
+                if is_open and carry_next:
+                    next_fid = int(df_funds["Fund_ID"].max()) + 1
+                    next_f_row = {
+                        "Fund_ID": next_fid,
+                        "Fund_Title": f"{_clean_cell_str(cur_fund.get('Outlet'))} Petty Cash ({now_my().strftime('%d.%m.%Y')})",
+                        "Company": _clean_cell_str(cur_fund.get("Company")),
+                        "Outlet": _clean_cell_str(cur_fund.get("Outlet")),
+                        "Period_Label": now_my().strftime("%b %Y"),
+                        "Period_Date": today_str,
+                        "BF_Balance_RM": float(closing_bal),
+                        "Status": "OPEN",
+                        "Created_Date": today_str,
+                        "Finalized_Date": "",
+                        "Export_XLSX": "",
+                        "Export_PDF": "",
+                        "Merged_Receipts_PDF": "",
+                    }
+                    df_funds = pd.concat([df_funds, pd.DataFrame([next_f_row])], ignore_index=True)
 
-            carry_next = st.checkbox(
-                f"Carry Closing Balance (RM {closing_bal:,.2f}) forward as next period B/F",
-                value=True,
-                key=f"pc_carry_chk_{sel_fid}",
-            )
+                if save_petty_cash_sheets(df_funds, df_entries):
+                    st.success("Period finalized and synced to Google Drive.")
+                    st.rerun()
+            except Exception as fin_err:
+                st.error(f"Export failed: {fin_err}")
 
-            fin_btn_lbl = (
-                "Finalize Period & Export Claim Pack"
-                if is_open
-                else "Re-Export Claim Pack (.XLSX + .PDF + Receipts)"
-            )
-            if st.button(fin_btn_lbl, type="primary", key=f"pc_finalize_btn_{sel_fid}", use_container_width=True):
-                try:
-                    xlsx_out_path = generate_petty_cash_claim_excel(cur_fund, fund_entries)
-                    pdf_out_path = generate_petty_cash_claim_pdf(cur_fund, fund_entries)
+        exp_xlsx_p = ensure_local_file_from_drive(
+            _clean_cell_str(cur_fund.get("Export_XLSX")), PETTY_CASH_OUTPUT_DIR.name
+        )
+        exp_pdf_p = ensure_local_file_from_drive(
+            _clean_cell_str(cur_fund.get("Export_PDF")), PETTY_CASH_OUTPUT_DIR.name
+        )
+        exp_rcpt_p = ensure_local_file_from_drive(
+            _clean_cell_str(cur_fund.get("Merged_Receipts_PDF")), PETTY_CASH_OUTPUT_DIR.name
+        )
 
-                    rcpt_paths = [
-                        _clean_cell_str(er.get("Source_File_Path"))
-                        for _, er in fund_entries.iterrows()
-                        if _clean_cell_str(er.get("Source_File_Path"))
-                    ]
-                    merged_rcpt_path = ""
-                    if rcpt_paths:
-                        safe_t = "".join(
-                            c for c in _clean_cell_str(cur_fund.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
-                        ).strip().replace(" ", "_")
-                        merged_rcpt_path = merge_source_documents(
-                            rcpt_paths,
-                            f"Receipts_{sel_fid}_{safe_t}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
-                            out_dir=PETTY_CASH_OUTPUT_DIR,
-                        )
-
-                    df_funds.at[f_idx, "Status"] = "FINALIZED"
-                    df_funds.at[f_idx, "Finalized_Date"] = today_str
-                    df_funds.at[f_idx, "Export_XLSX"] = str(xlsx_out_path)
-                    df_funds.at[f_idx, "Export_PDF"] = str(pdf_out_path)
-                    df_funds.at[f_idx, "Merged_Receipts_PDF"] = str(merged_rcpt_path)
-
-                    if is_open and carry_next:
-                        next_fid = int(df_funds["Fund_ID"].max()) + 1
-                        next_f_row = {
-                            "Fund_ID": next_fid,
-                            "Fund_Title": f"{_clean_cell_str(cur_fund.get('Outlet'))} Petty Cash ({now_my().strftime('%d.%m.%Y')})",
-                            "Company": _clean_cell_str(cur_fund.get("Company")),
-                            "Outlet": _clean_cell_str(cur_fund.get("Outlet")),
-                            "Period_Label": now_my().strftime("%b %Y"),
-                            "Period_Date": today_str,
-                            "BF_Balance_RM": float(closing_bal),
-                            "Status": "OPEN",
-                            "Created_Date": today_str,
-                            "Finalized_Date": "",
-                            "Export_XLSX": "",
-                            "Export_PDF": "",
-                            "Merged_Receipts_PDF": "",
-                        }
-                        df_funds = pd.concat([df_funds, pd.DataFrame([next_f_row])], ignore_index=True)
-
-                    if save_petty_cash_sheets(df_funds, df_entries):
-                        st.success("Claim pack finalized and synced to Google Drive.")
-                        st.rerun()
-                except Exception as fin_err:
-                    st.error(f"Export failed: {fin_err}")
-
-            exp_xlsx_p = ensure_local_file_from_drive(
-                _clean_cell_str(cur_fund.get("Export_XLSX")), PETTY_CASH_OUTPUT_DIR.name
-            )
-            exp_pdf_p = ensure_local_file_from_drive(
-                _clean_cell_str(cur_fund.get("Export_PDF")), PETTY_CASH_OUTPUT_DIR.name
-            )
-            exp_rcpt_p = ensure_local_file_from_drive(
-                _clean_cell_str(cur_fund.get("Merged_Receipts_PDF")), PETTY_CASH_OUTPUT_DIR.name
-            )
-
-            if exp_xlsx_p.exists() or exp_pdf_p.exists() or exp_rcpt_p.exists():
-                d1, d2, d3 = st.columns(3)
-                if exp_xlsx_p.exists():
-                    d1.download_button(
-                        label="Claim Form (.XLSX)",
-                        data=exp_xlsx_p.read_bytes(),
-                        file_name=exp_xlsx_p.name,
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        type="primary",
-                        key=f"dl_pc_xlsx_{sel_fid}",
-                        use_container_width=True,
-                    )
-                if exp_pdf_p.exists():
-                    d2.download_button(
-                        label="Claim Form (.PDF)",
-                        data=exp_pdf_p.read_bytes(),
-                        file_name=exp_pdf_p.name,
-                        mime="application/pdf",
-                        key=f"dl_pc_pdf_{sel_fid}",
-                        use_container_width=True,
-                    )
-                if exp_rcpt_p.exists():
-                    d3.download_button(
-                        label="Combined Receipts (.PDF)",
-                        data=exp_rcpt_p.read_bytes(),
-                        file_name=exp_rcpt_p.name,
-                        mime="application/pdf",
-                        key=f"dl_pc_rcpt_{sel_fid}",
-                        use_container_width=True,
-                    )
+        if exp_xlsx_p.exists() or exp_pdf_p.exists() or exp_rcpt_p.exists():
+            d1, d2, d3 = st.columns(3)
+            if exp_xlsx_p.exists():
+                d1.download_button(
+                    label="Claim (.XLSX)",
+                    data=exp_xlsx_p.read_bytes(),
+                    file_name=exp_xlsx_p.name,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    key=f"dl_pc_xlsx_{sel_fid}",
+                    use_container_width=True,
+                )
+            if exp_pdf_p.exists():
+                d2.download_button(
+                    label="Claim (.PDF)",
+                    data=exp_pdf_p.read_bytes(),
+                    file_name=exp_pdf_p.name,
+                    mime="application/pdf",
+                    key=f"dl_pc_pdf_{sel_fid}",
+                    use_container_width=True,
+                )
+            if exp_rcpt_p.exists():
+                d3.download_button(
+                    label="Receipts (.PDF)",
+                    data=exp_rcpt_p.read_bytes(),
+                    file_name=exp_rcpt_p.name,
+                    mime="application/pdf",
+                    key=f"dl_pc_rcpt_{sel_fid}",
+                    use_container_width=True,
+                )
