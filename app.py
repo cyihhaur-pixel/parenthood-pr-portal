@@ -3284,6 +3284,168 @@ with tab_log:
             hide_index=True,
         )
 
+        # --- MERGE / COMBINE MULTIPLE RECORDS INTO 1 PR ---
+        merge_candidates = df_hist[
+            ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
+        ].sort_values(by="Record_ID", ascending=False)
+        if len(merge_candidates) >= 2:
+            with st.expander("Merge / Combine 2+ Records into 1 PR", expanded=False):
+                st.caption(
+                    "Combine two or more scanned/pending/generated records (such as two cover notes or combined invoices) "
+                    "into **one single PR**. The extra merged rows are marked `MERGED (ARCHIVED)` so they won't be double-counted."
+                )
+                merge_map = {
+                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
+                        r["Record_ID"]
+                    )
+                    for _, r in merge_candidates.iterrows()
+                }
+                chosen_merge_labels = st.multiselect(
+                    "Select 2 or more records to combine into 1 PR",
+                    options=list(merge_map.keys()),
+                    key="tab2_merge_select",
+                )
+                gen_merged_now = st.checkbox(
+                    "Generate PR Excel Form immediately after merging",
+                    value=True,
+                    key="tab2_merge_gen_now",
+                )
+                email_merged_now = st.checkbox(
+                    "Also email to respective Accounts immediately after generating",
+                    value=False,
+                    key="tab2_merge_email_now",
+                )
+
+                if st.button(
+                    f"Merge {len(chosen_merge_labels)} Selected Record(s) into 1 PR",
+                    type="primary",
+                    disabled=len(chosen_merge_labels) < 2,
+                    key="tab2_merge_btn",
+                ):
+                    sel_merge_ids = [merge_map[lbl] for lbl in chosen_merge_labels]
+                    rows_to_merge = df_hist[df_hist["Record_ID"].isin(sel_merge_ids)].sort_values(
+                        by="Record_ID", ascending=True
+                    )
+                    if len(rows_to_merge) < 2:
+                        st.error("Select at least 2 valid records to merge.")
+                    else:
+                        _, df_items_m = load_excel_sheets()
+                        primary_idx = rows_to_merge.index[0]
+                        primary_rid = int(rows_to_merge.iloc[0]["Record_ID"])
+                        secondary_indices = list(rows_to_merge.index[1:])
+
+                        sum_sub = round(
+                            sum(float(x.get("Subtotal_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                        )
+                        sum_disc = round(
+                            sum(float(x.get("Discount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                        )
+                        sum_tax = round(
+                            sum(float(x.get("Tax_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                        )
+                        sum_full_total = round(
+                            sum(
+                                float(x.get("Full_Doc_Total_RM") or x.get("Amount_RM") or 0.0)
+                                for _, x in rows_to_merge.iterrows()
+                            ),
+                            2,
+                        )
+                        sum_amt = round(
+                            sum(float(x.get("Amount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                        )
+
+                        doc_nos = []
+                        remarks_list = []
+                        filenames_list = []
+                        line_summaries = []
+                        for _, mr in rows_to_merge.iterrows():
+                            d_no = _clean_cell_str(mr.get("Doc_No"))
+                            if d_no and d_no not in doc_nos:
+                                doc_nos.append(d_no)
+                            rem_s = _clean_cell_str(mr.get("Remarks"))
+                            if rem_s and rem_s not in remarks_list:
+                                remarks_list.append(rem_s)
+                            fn_s = _clean_cell_str(mr.get("Filename"))
+                            if fn_s and fn_s not in filenames_list:
+                                filenames_list.append(fn_s)
+                            ls_s = _clean_cell_str(mr.get("Line_Items_Summary"))
+                            if ls_s and ls_s not in line_summaries:
+                                line_summaries.append(ls_s)
+
+                        merged_id_list_str = ", ".join(
+                            f"#{int(x['Record_ID'])}" for _, x in rows_to_merge.iterrows()
+                        )
+                        df_hist.at[primary_idx, "Doc_No"] = " & ".join(doc_nos) if doc_nos else _clean_cell_str(rows_to_merge.iloc[0]["Doc_No"])
+                        df_hist.at[primary_idx, "Subtotal_RM"] = sum_sub
+                        df_hist.at[primary_idx, "Discount_RM"] = sum_disc
+                        df_hist.at[primary_idx, "Tax_RM"] = sum_tax
+                        df_hist.at[primary_idx, "Full_Doc_Total_RM"] = sum_full_total
+                        df_hist.at[primary_idx, "Payment_Pct"] = 100.0
+                        df_hist.at[primary_idx, "Amount_RM"] = sum_amt
+                        df_hist.at[primary_idx, "Remarks"] = (
+                            " + ".join(remarks_list) if remarks_list else _clean_cell_str(rows_to_merge.iloc[0]["Remarks"])
+                        )
+                        if filenames_list:
+                            df_hist.at[primary_idx, "Filename"] = " + ".join(filenames_list)
+                        if line_summaries:
+                            df_hist.at[primary_idx, "Line_Items_Summary"] = " | ".join(line_summaries)
+                        if not _clean_cell_str(df_hist.at[primary_idx, "Requested_Payment_Date"]):
+                            df_hist.at[primary_idx, "Requested_Payment_Date"] = default_pay_date
+                        if not _clean_cell_str(df_hist.at[primary_idx, "Requested_By"]):
+                            df_hist.at[primary_idx, "Requested_By"] = default_requester
+                        if not _clean_cell_str(df_hist.at[primary_idx, "Approved_By"]):
+                            df_hist.at[primary_idx, "Approved_By"] = default_approver
+
+                        for s_idx in secondary_indices:
+                            s_rid = int(df_hist.at[s_idx, "Record_ID"])
+                            df_hist.at[s_idx, "Status"] = "MERGED (ARCHIVED)"
+                            df_hist.at[s_idx, "Amount_RM"] = 0.0
+                            df_hist.at[s_idx, "Full_Doc_Total_RM"] = 0.0
+                            df_hist.at[s_idx, "Validation_Flags"] = f"Merged into Record #{primary_rid} ({merged_id_list_str})"
+
+                        merged_rec_dict = df_hist.loc[primary_idx].to_dict()
+                        if gen_merged_now:
+                            try:
+                                new_pr_path = generate_pr_excel(merged_rec_dict)
+                                df_hist.at[primary_idx, "Submitted_Date"] = today_str
+                                df_hist.at[primary_idx, "Status"] = "GENERATED"
+                                df_hist.at[primary_idx, "Excel_Form_File"] = str(new_pr_path)
+                                df_hist.at[primary_idx, "Validation_Flags"] = (
+                                    f"Combined from {merged_id_list_str}"
+                                )
+                                merged_rec_dict = df_hist.loc[primary_idx].to_dict()
+
+                                if email_merged_now:
+                                    routing_map = load_email_routing()
+                                    res_m = send_batch_prs_via_cpanel_smtp(
+                                        cpanel_host,
+                                        int(cpanel_port),
+                                        cpanel_user,
+                                        cpanel_pass,
+                                        cpanel_ssl,
+                                        [merged_rec_dict],
+                                        routing_map,
+                                        cpanel_global_cc,
+                                        save_webmail_sent,
+                                    )
+                                    ok_m, msg_m = res_m.get(primary_rid, (False, "Not processed"))
+                                    df_hist.at[primary_idx, "Email_Status"] = (
+                                        f"SENT ({msg_m})" if ok_m else f"FAILED ({msg_m})"
+                                    )
+                            except Exception as m_err:
+                                st.error(f"Merged records saved, but PR form generation failed: {m_err}")
+                        else:
+                            df_hist.at[primary_idx, "Status"] = "READY TO GENERATE"
+                            df_hist.at[primary_idx, "Validation_Flags"] = (
+                                f"Combined from {merged_id_list_str}"
+                            )
+
+                        if save_excel_sheets(df_hist, df_items_m):
+                            st.success(
+                                f"Merged {merged_id_list_str} into Record #{primary_rid} (Total RM {sum_amt:,.2f})."
+                            )
+                            st.rerun()
+
         if not view.empty:
             with st.expander("Generate / Re-Generate PR Excel Form(s) from Log", expanded=False):
                 regen_map = {
