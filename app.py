@@ -378,6 +378,15 @@ PAYMENT_PERCENT_OPTIONS = [
     "Custom %",
 ]
 
+PCT_CHOICE_MAP = {
+    "100% (Full Settlement)": 100.0,
+    "50% (Deposit / 1st Tranche)": 50.0,
+    "40% (Progress Payment)": 40.0,
+    "30% (Deposit)": 30.0,
+    "20% (Balance Settlement)": 20.0,
+    "10% (Retention / Final)": 10.0,
+}
+
 LOG_COLUMNS = [
     "Record_ID",
     "Submitted_Date",
@@ -2692,15 +2701,6 @@ def execute_batch_generation_and_email(
     test_record_ids = set()
     batch_errors = []
 
-    pct_map = {
-        "100% (Full Settlement)": 100.0,
-        "50% (Deposit / 1st Tranche)": 50.0,
-        "40% (Progress Payment)": 40.0,
-        "30% (Deposit)": 30.0,
-        "20% (Balance Settlement)": 20.0,
-        "10% (Retention / Final)": 10.0,
-    }
-
     for idx, r in target_rows.iterrows():
         rid = int(r["Record_ID"])
         is_rej = r["Status"] == "REJECTED"
@@ -2720,10 +2720,11 @@ def execute_batch_generation_and_email(
         if pct_choice == "Custom %":
             active_pct = float(st.session_state.get(f"cust_pct_{rid}", 50.0))
         else:
-            active_pct = pct_map.get(pct_choice, 100.0)
+            active_pct = PCT_CHOICE_MAP.get(pct_choice, 100.0)
 
         calc_payable = round(ed_full_total * (active_pct / 100.0), 2)
-        ed_amt = float(st.session_state.get(f"a_{rid}_{active_pct}", calc_payable))
+        amt_key = f"a_{rid}_{active_pct}"
+        ed_amt = float(st.session_state.get(amt_key, calc_payable))
         ed_prio = st.session_state.get(f"p_{rid}", r["Priority"])
         ed_payee = st.session_state.get(f"s_{rid}", str(r["Payee_Supplier"]))
         ed_date = st.session_state.get(f"d_{rid}", str(r["Doc_Date"]))
@@ -3551,10 +3552,12 @@ with tab_upload:
                     value=str(r["Doc_Date"]),
                     key=f"d_{rid}",
                 )
-                new_full_total = c6.number_input(
-                    "Invoice / Gross Total (RM)",
-                    value=full_doc_val,
-                    key=f"ft_{rid}",
+                new_full_total = float(
+                    c6.number_input(
+                        "Invoice / Gross Total (RM)",
+                        value=full_doc_val,
+                        key=f"ft_{rid}",
+                    )
                 )
 
                 p1, p2 = st.columns(2)
@@ -3565,22 +3568,16 @@ with tab_upload:
                     key=f"pct_sel_{rid}",
                 )
 
-                pct_map = {
-                    "100% (Full Settlement)": 100.0,
-                    "50% (Deposit / 1st Tranche)": 50.0,
-                    "40% (Progress Payment)": 40.0,
-                    "30% (Deposit)": 30.0,
-                    "20% (Balance Settlement)": 20.0,
-                    "10% (Retention / Final)": 10.0,
-                }
                 if pct_choice == "Custom %":
-                    active_pct = p2.number_input(
-                        "Custom Tranche %",
-                        min_value=1.0,
-                        max_value=100.0,
-                        value=50.0,
-                        step=5.0,
-                        key=f"cust_pct_{rid}",
+                    active_pct = float(
+                        p2.number_input(
+                            "Custom Tranche %",
+                            min_value=1.0,
+                            max_value=100.0,
+                            value=50.0,
+                            step=5.0,
+                            key=f"cust_pct_{rid}",
+                        )
                     )
                     new_prio = st.selectbox(
                         "Settlement Cycle",
@@ -3589,7 +3586,7 @@ with tab_upload:
                         key=f"p_{rid}",
                     )
                 else:
-                    active_pct = pct_map[pct_choice]
+                    active_pct = PCT_CHOICE_MAP[pct_choice]
                     new_prio = p2.selectbox(
                         "Settlement Cycle",
                         VALID_PRIORITIES,
@@ -3598,23 +3595,32 @@ with tab_upload:
                     )
 
                 calc_payable = round(new_full_total * (active_pct / 100.0), 2)
+                amt_widget_key = f"a_{rid}_{active_pct}"
+                rem_widget_key = f"r_{rid}_{active_pct}"
+                tranche_sig = (round(active_pct, 4), round(new_full_total, 2))
+                base_remark = str(r["Remarks"])
+                auto_rem = (
+                    f"[{active_pct:.0f}% PAYMENT of RM {new_full_total:,.2f}] {base_remark}"
+                    if active_pct < 100.0 and f"[{active_pct:.0f}%" not in base_remark
+                    else base_remark
+                )
+
+                if st.session_state.get(f"pct_state_{rid}") != tranche_sig:
+                    st.session_state[f"pct_state_{rid}"] = tranche_sig
+                    st.session_state[amt_widget_key] = calc_payable
+                    st.session_state[rem_widget_key] = auto_rem
+                elif amt_widget_key not in st.session_state:
+                    st.session_state[amt_widget_key] = calc_payable
+
                 p3, p4 = st.columns(2)
                 new_amt = p3.number_input(
                     "Net Payable (RM)",
-                    value=calc_payable,
-                    key=f"a_{rid}_{active_pct}",
+                    key=amt_widget_key,
                 )
-
-                base_remark = str(r["Remarks"])
-                if active_pct < 100.0 and f"[{active_pct:.0f}%" not in base_remark:
-                    display_remark = f"[{active_pct:.0f}% PAYMENT of RM {new_full_total:,.2f}] {base_remark}"
-                else:
-                    display_remark = base_remark
-
                 new_rem = p4.text_input(
                     "Particulars / Remarks",
-                    value=display_remark,
-                    key=f"r_{rid}_{active_pct}",
+                    value=auto_rem,
+                    key=rem_widget_key,
                 )
 
                 if new_prio == "Urgent":
@@ -3787,7 +3793,6 @@ with tab_log:
             hide_index=True,
         )
 
-        # --- UPLOAD PAYMENT RECEIPT & MARK PAID ---
         paid_candidates = df_hist[
             ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
         ].sort_values(by="Record_ID", ascending=False)
