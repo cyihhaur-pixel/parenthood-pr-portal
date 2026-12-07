@@ -30,18 +30,22 @@ from PIL import Image
 
 # ================= CONFIGURATION =================
 TEMPLATE_FILE = "The Parenthood Payment Requisition Form_V5.xlsx"
+PETTY_CASH_TEMPLATE_FILE = "petty cash template.xlsx"
 SIGNATURE_IMG_FILE = Path("signature.png")
 LOG_EXCEL_FILE = Path("My_Submission_Log.xlsx")
+PETTY_CASH_EXCEL_FILE = Path("Petty_Cash_Tracker.xlsx")
 ROUTING_CONFIG_FILE = Path("Accounts_Email_Routing.json")
 OUTPUT_DIR = Path("Generated_PR_Forms")
+PETTY_CASH_OUTPUT_DIR = Path("Generated_Petty_Cash")
 UPLOAD_ARCHIVE_DIR = Path("Uploaded_Invoices")
 OUTPUT_DIR.mkdir(exist_ok=True)
+PETTY_CASH_OUTPUT_DIR.mkdir(exist_ok=True)
 UPLOAD_ARCHIVE_DIR.mkdir(exist_ok=True)
 MAX_PARALLEL_SCANS = 6
 MY_TZ = ZoneInfo("Asia/Kuala_Lumpur")
 # =================================================
 
-st.set_page_config(page_title="The Parenthood — Payment Requisition Portal", layout="wide")
+st.set_page_config(page_title="The Parenthood — Finance & Petty Cash Portal", layout="wide")
 
 
 def now_my() -> datetime:
@@ -148,6 +152,7 @@ if "gdrive_initial_sync_done" not in st.session_state:
     st.session_state["gdrive_initial_sync_done"] = True
     gdrive_download_file(LOG_EXCEL_FILE.name, LOG_EXCEL_FILE)
     gdrive_download_file(ROUTING_CONFIG_FILE.name, ROUTING_CONFIG_FILE)
+    gdrive_download_file(PETTY_CASH_EXCEL_FILE.name, PETTY_CASH_EXCEL_FILE)
 
 
 @st.cache_data
@@ -306,6 +311,34 @@ ITEM_HISTORY_COLS = [
     "Unit",
     "Unit_Price_RM",
     "Line_Total_RM",
+]
+
+PC_FUNDS_COLS = [
+    "Fund_ID",
+    "Fund_Title",
+    "Company",
+    "Outlet",
+    "Period_Label",
+    "Period_Date",
+    "BF_Balance_RM",
+    "Status",
+    "Created_Date",
+    "Finalized_Date",
+    "Export_XLSX",
+    "Export_PDF",
+    "Merged_Receipts_PDF",
+]
+
+PC_ENTRIES_COLS = [
+    "Entry_ID",
+    "Fund_ID",
+    "Entry_Date",
+    "Description",
+    "RM_In",
+    "RM_Out",
+    "Filename",
+    "Source_File_Path",
+    "Scan_Engine",
 ]
 
 
@@ -1488,6 +1521,46 @@ def run_full_validation(
     )
 
 
+def merge_source_documents(source_paths: list[str], out_pdf_name: str, out_dir: Path | None = None) -> str:
+    """Stitches multiple PDF/JPG/PNG files into a single combined PDF."""
+    target_dir = out_dir or UPLOAD_ARCHIVE_DIR
+    try:
+        from pypdf import PdfReader, PdfWriter
+        writer = PdfWriter()
+        added = 0
+        temp_buffers = []
+        for p_str in source_paths:
+            p = ensure_local_file_from_drive(_clean_cell_str(p_str), UPLOAD_ARCHIVE_DIR.name)
+            if not p.exists():
+                continue
+            ext = p.suffix.lower()
+            if ext == ".pdf":
+                reader = PdfReader(str(p))
+                for page in reader.pages:
+                    writer.add_page(page)
+                    added += 1
+            elif ext in (".jpg", ".jpeg", ".png"):
+                with Image.open(p) as im:
+                    rgb = im.convert("RGB")
+                    buf = io.BytesIO()
+                    rgb.save(buf, format="PDF")
+                    buf.seek(0)
+                    temp_buffers.append(buf)
+                    reader = PdfReader(buf)
+                    for page in reader.pages:
+                        writer.add_page(page)
+                        added += 1
+        if added > 0:
+            out_p = target_dir / out_pdf_name
+            with open(out_p, "wb") as f_out:
+                writer.write(f_out)
+            gdrive_upload_file(out_p, subfolder=target_dir.name)
+            return str(out_p)
+    except Exception:
+        pass
+    return _clean_cell_str(source_paths[0]) if source_paths else ""
+
+
 def generate_pr_excel(row_dict: dict) -> str:
     wb = openpyxl.load_workbook(TEMPLATE_FILE)
     ws = wb["Requisition Form"]
@@ -1591,6 +1664,246 @@ def generate_pr_excel(row_dict: dict) -> str:
     wb.save(out_path)
     gdrive_upload_file(out_path, subfolder=OUTPUT_DIR.name)
     return str(out_path)
+
+
+# ================= PETTY CASH & CLAIM TRACKER HELPERS =================
+def load_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
+    if not PETTY_CASH_EXCEL_FILE.exists():
+        gdrive_download_file(PETTY_CASH_EXCEL_FILE.name, PETTY_CASH_EXCEL_FILE)
+    if PETTY_CASH_EXCEL_FILE.exists():
+        xls = pd.ExcelFile(PETTY_CASH_EXCEL_FILE)
+        df_funds = (
+            pd.read_excel(
+                PETTY_CASH_EXCEL_FILE,
+                sheet_name="Funds",
+                dtype={"Period_Date": str, "Created_Date": str, "Finalized_Date": str},
+            )
+            if "Funds" in xls.sheet_names
+            else pd.DataFrame(columns=PC_FUNDS_COLS)
+        )
+        df_entries = (
+            pd.read_excel(
+                PETTY_CASH_EXCEL_FILE,
+                sheet_name="Entries",
+                dtype={"Entry_Date": str},
+            )
+            if "Entries" in xls.sheet_names
+            else pd.DataFrame(columns=PC_ENTRIES_COLS)
+        )
+    else:
+        df_funds = pd.DataFrame(columns=PC_FUNDS_COLS)
+        df_entries = pd.DataFrame(columns=PC_ENTRIES_COLS)
+
+    for col in PC_FUNDS_COLS:
+        if col not in df_funds.columns:
+            df_funds[col] = 0.0 if col == "BF_Balance_RM" else (0 if col == "Fund_ID" else "")
+    for col in PC_ENTRIES_COLS:
+        if col not in df_entries.columns:
+            df_entries[col] = 0.0 if col in ("RM_In", "RM_Out") else (0 if col in ("Entry_ID", "Fund_ID") else "")
+
+    if not df_funds.empty:
+        df_funds["Fund_ID"] = pd.to_numeric(df_funds["Fund_ID"], errors="coerce").fillna(0).astype(int)
+        df_funds["BF_Balance_RM"] = pd.to_numeric(df_funds["BF_Balance_RM"], errors="coerce").fillna(0.0)
+        for c in ("Fund_Title", "Company", "Outlet", "Period_Label", "Period_Date", "Status", "Created_Date", "Finalized_Date", "Export_XLSX", "Export_PDF", "Merged_Receipts_PDF"):
+            df_funds[c] = df_funds[c].apply(_clean_cell_str).astype(object)
+
+    if not df_entries.empty:
+        df_entries["Entry_ID"] = pd.to_numeric(df_entries["Entry_ID"], errors="coerce").fillna(0).astype(int)
+        df_entries["Fund_ID"] = pd.to_numeric(df_entries["Fund_ID"], errors="coerce").fillna(0).astype(int)
+        df_entries["RM_In"] = pd.to_numeric(df_entries["RM_In"], errors="coerce").fillna(0.0)
+        df_entries["RM_Out"] = pd.to_numeric(df_entries["RM_Out"], errors="coerce").fillna(0.0)
+        for c in ("Entry_Date", "Description", "Filename", "Source_File_Path", "Scan_Engine"):
+            df_entries[c] = df_entries[c].apply(_clean_cell_str).astype(object)
+
+    return df_funds, df_entries
+
+
+def save_petty_cash_sheets(df_funds: pd.DataFrame, df_entries: pd.DataFrame) -> bool:
+    try:
+        with pd.ExcelWriter(PETTY_CASH_EXCEL_FILE, engine="openpyxl", mode="w") as writer:
+            df_funds.to_excel(writer, sheet_name="Funds", index=False)
+            df_entries.to_excel(writer, sheet_name="Entries", index=False)
+        gdrive_upload_file(PETTY_CASH_EXCEL_FILE)
+        return True
+    except PermissionError:
+        st.error(f"Cannot save '{PETTY_CASH_EXCEL_FILE}' because it is open in Excel.")
+        return False
+
+
+def generate_petty_cash_claim_excel(fund_row: dict, entries_df: pd.DataFrame) -> str:
+    """Populates 'petty cash template.xlsx' (sheet 'new') with exact cell mapping."""
+    from copy import copy
+
+    if Path(PETTY_CASH_TEMPLATE_FILE).exists():
+        wb = openpyxl.load_workbook(PETTY_CASH_TEMPLATE_FILE)
+        ws = wb["new"] if "new" in wb.sheetnames else wb.active
+    else:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "new"
+
+    comp_upper = _clean_cell_str(fund_row.get("Company")).upper() or "PARENTHOOD VENTURE SDN BHD"
+    outlet_upper = _clean_cell_str(fund_row.get("Outlet")).upper()
+    period_dt = parse_dd_mm_yyyy_to_date(_clean_cell_str(fund_row.get("Period_Date")))
+    bf_val = float(fund_row.get("BF_Balance_RM") or 0.0)
+
+    ws["A1"] = comp_upper
+    ws["A3"] = "PETTY CASH CLAIM FORM - TECHNICIAN"
+    ws["B5"] = datetime(period_dt.year, period_dt.month, period_dt.day)
+    ws["E5"] = outlet_upper
+    ws["B8"] = "B/F"
+    ws["E8"] = bf_val
+
+    for r in range(9, 43):
+        ws.cell(r, 1).value = None
+        ws.cell(r, 2).value = None
+        ws.cell(r, 3).value = None
+        ws.cell(r, 4).value = None
+        ws.cell(r, 5).value = f"=+E{r-1}+C{r}-D{r}"
+
+    n_items = len(entries_df)
+    last_data_row = max(42, 8 + n_items)
+
+    if last_data_row > 42:
+        extra_rows = last_data_row - 42
+        ws.insert_rows(43, amount=extra_rows)
+        for r in range(43, last_data_row + 1):
+            ws.row_dimensions[r].height = 18.0
+            for c in range(1, 6):
+                src_c = ws.cell(42, c)
+                dst_c = ws.cell(r, c)
+                if src_c.has_style:
+                    dst_c.font = copy(src_c.font)
+                    dst_c.border = copy(src_c.border)
+                    dst_c.alignment = copy(src_c.alignment)
+                    dst_c.number_format = src_c.number_format
+            ws.cell(r, 5).value = f"=+E{r-1}+C{r}-D{r}"
+
+    for idx_i, (_, er) in enumerate(entries_df.iterrows(), start=9):
+        ed_date = parse_dd_mm_yyyy_to_date(_clean_cell_str(er.get("Entry_Date")))
+        ws.cell(idx_i, 1).value = datetime(ed_date.year, ed_date.month, ed_date.day)
+        ws.cell(idx_i, 2).value = _clean_cell_str(er.get("Description"))
+        rm_in = float(er.get("RM_In") or 0.0)
+        rm_out = float(er.get("RM_Out") or 0.0)
+        ws.cell(idx_i, 3).value = rm_in if rm_in > 0 else None
+        ws.cell(idx_i, 4).value = rm_out if rm_out > 0 else None
+        ws.cell(idx_i, 5).value = f"=+E{idx_i-1}+C{idx_i}-D{idx_i}"
+
+    total_row = last_data_row + 1
+    ws.cell(total_row, 2).value = "TOTAL BALANCE"
+    ws.cell(total_row, 3).value = f"=SUM(C8:C{last_data_row})"
+    ws.cell(total_row, 4).value = f"=SUM(D8:D{last_data_row})"
+    ws.cell(total_row, 5).value = f"=+C{total_row}-D{total_row}+E8"
+
+    ws.page_setup.orientation = ws.ORIENTATION_PORTRAIT
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+
+    safe_title = "".join(
+        c for c in _clean_cell_str(fund_row.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
+    ).strip().replace(" ", "_")
+    ts = now_my().strftime("%Y%m%d_%H%M%S")
+    out_xlsx = PETTY_CASH_OUTPUT_DIR / f"PettyCash_{fund_row['Fund_ID']}_{safe_title}_{ts}.xlsx"
+    wb.save(out_xlsx)
+    gdrive_upload_file(out_xlsx, subfolder=PETTY_CASH_OUTPUT_DIR.name)
+    return str(out_xlsx)
+
+
+def generate_petty_cash_claim_pdf(fund_row: dict, entries_df: pd.DataFrame) -> str:
+    """Renders a clean portrait A4 PDF matching 'petty cash template.xlsx'."""
+    from fpdf import FPDF
+
+    def _pdf_safe(txt: str) -> str:
+        return str(txt or "").encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
+
+    comp_upper = _pdf_safe(_clean_cell_str(fund_row.get("Company")).upper())
+    outlet_upper = _pdf_safe(_clean_cell_str(fund_row.get("Outlet")).upper())
+    period_label = _pdf_safe(_clean_cell_str(fund_row.get("Period_Label")) or _clean_cell_str(fund_row.get("Period_Date")))
+    bf_val = float(fund_row.get("BF_Balance_RM") or 0.0)
+
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.cell(0, 7, comp_upper, ln=True)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 7, "PETTY CASH CLAIM FORM - TECHNICIAN", ln=True)
+    pdf.ln(3)
+
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(24, 6, "MONTH :", border=0)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(75, 6, period_label, border=0)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(22, 6, "OUTLET :", border=0)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, outlet_upper, ln=True)
+    pdf.ln(3)
+
+    col_w = [25, 89, 24, 24, 28]
+    headers = ["DATE", "DESCRIPTION", "RM (IN)", "RM (OUT)", "BALANCE"]
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.set_fill_color(235, 238, 242)
+    for w, h in zip(col_w, headers):
+        align = "R" if "RM" in h or h == "BALANCE" else ("C" if h == "DATE" else "L")
+        pdf.cell(w, 7, h, border=1, align=align, fill=True)
+    pdf.ln()
+
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(col_w[0], 6.5, "", border=1)
+    pdf.cell(col_w[1], 6.5, "B/F", border=1)
+    pdf.cell(col_w[2], 6.5, "-", border=1, align="R")
+    pdf.cell(col_w[3], 6.5, "-", border=1, align="R")
+    pdf.cell(col_w[4], 6.5, f"{bf_val:,.2f}", border=1, align="R")
+    pdf.ln()
+
+    running_bal = bf_val
+    total_in = 0.0
+    total_out = 0.0
+    pdf.set_font("Helvetica", "", 9)
+
+    for _, er in entries_df.iterrows():
+        dt_str = _pdf_safe(_clean_cell_str(er.get("Entry_Date")))
+        desc_str = _pdf_safe(_clean_cell_str(er.get("Description")))[:54]
+        rm_in = float(er.get("RM_In") or 0.0)
+        rm_out = float(er.get("RM_Out") or 0.0)
+        total_in += rm_in
+        total_out += rm_out
+        running_bal = round(running_bal + rm_in - rm_out, 2)
+
+        pdf.cell(col_w[0], 6.5, dt_str, border=1, align="C")
+        pdf.cell(col_w[1], 6.5, desc_str, border=1, align="L")
+        pdf.cell(col_w[2], 6.5, f"{rm_in:,.2f}" if rm_in > 0 else "-", border=1, align="R")
+        pdf.cell(col_w[3], 6.5, f"{rm_out:,.2f}" if rm_out > 0 else "-", border=1, align="R")
+        pdf.cell(col_w[4], 6.5, f"{running_bal:,.2f}", border=1, align="R")
+        pdf.ln()
+
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.set_fill_color(242, 242, 242)
+    pdf.cell(col_w[0], 7, "", border=1, fill=True)
+    pdf.cell(col_w[1], 7, "TOTAL BALANCE", border=1, fill=True)
+    pdf.cell(col_w[2], 7, f"{total_in:,.2f}" if total_in > 0 else "-", border=1, align="R", fill=True)
+    pdf.cell(col_w[3], 7, f"{total_out:,.2f}" if total_out > 0 else "-", border=1, align="R", fill=True)
+    pdf.cell(col_w[4], 7, f"{running_bal:,.2f}", border=1, align="R", fill=True)
+    pdf.ln(14)
+
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.cell(95, 6, "Prepared By: ________________________", border=0)
+    pdf.cell(0, 6, "Approved By: ________________________", ln=True)
+    pdf.cell(95, 6, f"Date: {now_my().strftime('%d.%m.%Y')}", border=0)
+    pdf.cell(0, 6, "Date:", ln=True)
+
+    safe_title = "".join(
+        c for c in _clean_cell_str(fund_row.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
+    ).strip().replace(" ", "_")
+    ts = now_my().strftime("%Y%m%d_%H%M%S")
+    out_pdf = PETTY_CASH_OUTPUT_DIR / f"PettyCash_{fund_row['Fund_ID']}_{safe_title}_{ts}.pdf"
+    pdf.output(str(out_pdf))
+    gdrive_upload_file(out_pdf, subfolder=PETTY_CASH_OUTPUT_DIR.name)
+    return str(out_pdf)
 
 
 def build_approval_listing_excel(
@@ -2414,13 +2727,14 @@ st.sidebar.info(
     f"Default Cycle: **{DEFAULT_PRIORITY}** ({default_pay_date})"
 )
 
-st.title("The Parenthood — Payment Requisition Portal")
-tab_upload, tab_log, tab_prices, tab_routing = st.tabs(
+st.title("The Parenthood — Finance & Petty Cash Portal")
+tab_upload, tab_log, tab_prices, tab_routing, tab_petty_cash = st.tabs(
     [
         "1. Scan, Validate & Generate",
         "2. Requisition Log & Approval Listing",
         "3. Item Price History",
         "4. Accounts Email Routing",
+        "5. Petty Cash & Claim Tracker",
     ]
 )
 
@@ -3291,8 +3605,8 @@ with tab_log:
         if len(merge_candidates) >= 2:
             with st.expander("Merge / Combine 2+ Records into 1 PR", expanded=False):
                 st.caption(
-                    "Combine two or more scanned/pending/generated records (such as two cover notes or combined invoices) "
-                    "into **one single PR**. The extra merged rows are marked `MERGED (ARCHIVED)` so they won't be double-counted."
+                    "Combine two or more scanned/pending/generated records into **one single PR** "
+                    "(sums amounts, combines document numbers, and stitches source PDF/image files into one multi-page PDF)."
                 )
                 merge_map = {
                     f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
@@ -3304,6 +3618,19 @@ with tab_log:
                     "Select 2 or more records to combine into 1 PR",
                     options=list(merge_map.keys()),
                     key="tab2_merge_select",
+                )
+
+                default_merged_payee = ""
+                if len(chosen_merge_labels) >= 1:
+                    first_rid = merge_map[chosen_merge_labels[0]]
+                    first_rows = df_hist[df_hist["Record_ID"] == first_rid]
+                    if not first_rows.empty:
+                        default_merged_payee = _clean_cell_str(first_rows.iloc[0]["Payee_Supplier"])
+
+                custom_merge_payee = st.text_input(
+                    "Merged Payee / Supplier (editable)",
+                    value=default_merged_payee,
+                    key="tab2_merge_payee_input",
                 )
                 gen_merged_now = st.checkbox(
                     "Generate PR Excel Form immediately after merging",
@@ -3334,6 +3661,11 @@ with tab_log:
                         primary_rid = int(rows_to_merge.iloc[0]["Record_ID"])
                         secondary_indices = list(rows_to_merge.index[1:])
 
+                        final_merged_payee = (
+                            _clean_cell_str(custom_merge_payee)
+                            or _clean_cell_str(rows_to_merge.iloc[0]["Payee_Supplier"])
+                        )
+
                         sum_sub = round(
                             sum(float(x.get("Subtotal_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
                         )
@@ -3358,6 +3690,7 @@ with tab_log:
                         remarks_list = []
                         filenames_list = []
                         line_summaries = []
+                        src_paths_list = []
                         for _, mr in rows_to_merge.iterrows():
                             d_no = _clean_cell_str(mr.get("Doc_No"))
                             if d_no and d_no not in doc_nos:
@@ -3371,10 +3704,14 @@ with tab_log:
                             ls_s = _clean_cell_str(mr.get("Line_Items_Summary"))
                             if ls_s and ls_s not in line_summaries:
                                 line_summaries.append(ls_s)
+                            sp_s = _clean_cell_str(mr.get("Source_File_Path"))
+                            if sp_s:
+                                src_paths_list.append(sp_s)
 
                         merged_id_list_str = ", ".join(
                             f"#{int(x['Record_ID'])}" for _, x in rows_to_merge.iterrows()
                         )
+                        df_hist.at[primary_idx, "Payee_Supplier"] = final_merged_payee
                         df_hist.at[primary_idx, "Doc_No"] = " & ".join(doc_nos) if doc_nos else _clean_cell_str(rows_to_merge.iloc[0]["Doc_No"])
                         df_hist.at[primary_idx, "Subtotal_RM"] = sum_sub
                         df_hist.at[primary_idx, "Discount_RM"] = sum_disc
@@ -3385,8 +3722,18 @@ with tab_log:
                         df_hist.at[primary_idx, "Remarks"] = (
                             " + ".join(remarks_list) if remarks_list else _clean_cell_str(rows_to_merge.iloc[0]["Remarks"])
                         )
-                        if filenames_list:
+                        if len(src_paths_list) >= 2:
+                            merged_doc_path = merge_source_documents(
+                                src_paths_list,
+                                f"MERGED_{primary_rid}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
+                                out_dir=UPLOAD_ARCHIVE_DIR,
+                            )
+                            if merged_doc_path:
+                                df_hist.at[primary_idx, "Source_File_Path"] = merged_doc_path
+                                df_hist.at[primary_idx, "Filename"] = Path(merged_doc_path).name
+                        elif filenames_list:
                             df_hist.at[primary_idx, "Filename"] = " + ".join(filenames_list)
+
                         if line_summaries:
                             df_hist.at[primary_idx, "Line_Items_Summary"] = " | ".join(line_summaries)
                         if not _clean_cell_str(df_hist.at[primary_idx, "Requested_Payment_Date"]):
@@ -3397,7 +3744,6 @@ with tab_log:
                             df_hist.at[primary_idx, "Approved_By"] = default_approver
 
                         for s_idx in secondary_indices:
-                            s_rid = int(df_hist.at[s_idx, "Record_ID"])
                             df_hist.at[s_idx, "Status"] = "MERGED (ARCHIVED)"
                             df_hist.at[s_idx, "Amount_RM"] = 0.0
                             df_hist.at[s_idx, "Full_Doc_Total_RM"] = 0.0
@@ -3442,7 +3788,7 @@ with tab_log:
 
                         if save_excel_sheets(df_hist, df_items_m):
                             st.success(
-                                f"Merged {merged_id_list_str} into Record #{primary_rid} (Total RM {sum_amt:,.2f})."
+                                f"Merged {merged_id_list_str} into Record #{primary_rid} under '{final_merged_payee}' (Total RM {sum_amt:,.2f})."
                             )
                             st.rerun()
 
@@ -3703,3 +4049,421 @@ with tab_routing:
     if st.button("Save Accounts Email Routing", type="primary"):
         save_email_routing(updated_routing)
         st.success("Saved Accounts email routing rules.")
+
+# ================= TAB 5: PETTY CASH & CLAIM TRACKER =================
+with tab_petty_cash:
+    st.subheader("Petty Cash & Claim Tracker (Running B/F Ledger & Period Finalization)")
+    st.caption(
+        "Create separate funds (e.g. **Toppen Petty Cash**, **The Hills Petty Cash**), key in **B/F (Opening Balance)**, "
+        "snap/scan receipts as they come in, and finalize at period-end to export **.XLSX**, **.PDF**, and **Combined Receipts**."
+    )
+
+    df_funds, df_entries = load_petty_cash_sheets()
+
+    with st.expander("Create New Petty Cash / Claim Period", expanded=df_funds.empty):
+        nf1, nf2, nf3 = st.columns([1.4, 1.3, 1.2])
+        new_fund_title = nf1.text_input(
+            "Fund / Tracker Name",
+            placeholder="e.g. Toppen Petty Cash - Dec 2026",
+            key="pc_new_fund_title",
+        )
+        new_fund_out = nf2.selectbox(
+            "Outlet",
+            VALID_OUTLETS,
+            index=0,
+            key="pc_new_fund_outlet",
+        )
+        auto_comp_for_out = get_company_for_outlet(new_fund_out) or VALID_COMPANIES[0]
+        comp_def_idx = VALID_COMPANIES.index(auto_comp_for_out) if auto_comp_for_out in VALID_COMPANIES else 0
+        new_fund_comp = nf3.selectbox(
+            "Company",
+            VALID_COMPANIES,
+            index=comp_def_idx,
+            key="pc_new_fund_comp",
+        )
+
+        nf4, nf5, nf6 = st.columns([1.1, 1.1, 1.1])
+        new_fund_period = nf4.text_input(
+            "Month / Period Label",
+            value=now_my().strftime("%b %Y"),
+            key="pc_new_fund_period",
+        )
+        new_fund_date = nf5.text_input(
+            "Period Date (DD.MM.YYYY)",
+            value=today_str,
+            key="pc_new_fund_date",
+        )
+        new_fund_bf = nf6.number_input(
+            "B/F Opening Balance (RM)",
+            value=0.0,
+            step=50.0,
+            key="pc_new_fund_bf",
+        )
+
+        if st.button("Create Petty Cash Fund", type="primary", key="pc_create_fund_btn"):
+            if not _clean_cell_str(new_fund_title):
+                st.error("Enter a Fund / Tracker Name first (e.g. Toppen Petty Cash).")
+            else:
+                next_fid = int(df_funds["Fund_ID"].max()) + 1 if not df_funds.empty else 1
+                new_f_row = {
+                    "Fund_ID": next_fid,
+                    "Fund_Title": _clean_cell_str(new_fund_title),
+                    "Company": new_fund_comp,
+                    "Outlet": new_fund_out,
+                    "Period_Label": _clean_cell_str(new_fund_period) or now_my().strftime("%b %Y"),
+                    "Period_Date": _clean_cell_str(new_fund_date) or today_str,
+                    "BF_Balance_RM": float(new_fund_bf),
+                    "Status": "OPEN",
+                    "Created_Date": today_str,
+                    "Finalized_Date": "",
+                    "Export_XLSX": "",
+                    "Export_PDF": "",
+                    "Merged_Receipts_PDF": "",
+                }
+                df_funds_up = pd.concat([df_funds, pd.DataFrame([new_f_row])], ignore_index=True)
+                if save_petty_cash_sheets(df_funds_up, df_entries):
+                    st.success(f"Created '{new_fund_title}' with B/F RM {float(new_fund_bf):,.2f}.")
+                    st.rerun()
+
+    if not df_funds.empty:
+        df_funds_sorted = df_funds.sort_values(by="Fund_ID", ascending=False)
+        fund_options = {
+            f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']} ({r['Outlet']} | B/F: RM {float(r['BF_Balance_RM']):,.2f})": int(
+                r["Fund_ID"]
+            )
+            for _, r in df_funds_sorted.iterrows()
+        }
+        selected_fund_lbl = st.selectbox(
+            "Select Active Petty Cash / Claim Tracker",
+            options=list(fund_options.keys()),
+            key="pc_active_fund_sel",
+        )
+        sel_fid = fund_options[selected_fund_lbl]
+        f_idx = df_funds[df_funds["Fund_ID"] == sel_fid].index[0]
+        cur_fund = df_funds.loc[f_idx].to_dict()
+        is_open = _clean_cell_str(cur_fund.get("Status")).upper() == "OPEN"
+
+        fund_entries = df_entries[df_entries["Fund_ID"] == sel_fid].copy()
+        bf_amt = float(cur_fund.get("BF_Balance_RM") or 0.0)
+        tot_in = float(fund_entries["RM_In"].sum()) if not fund_entries.empty else 0.0
+        tot_out = float(fund_entries["RM_Out"].sum()) if not fund_entries.empty else 0.0
+        closing_bal = round(bf_amt + tot_in - tot_out, 2)
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("B/F Opening Balance", f"RM {bf_amt:,.2f}")
+        m2.metric("Total RM (IN)", f"RM {tot_in:,.2f}")
+        m3.metric("Total RM (OUT)", f"RM {tot_out:,.2f}")
+        m4.metric("Current Balance", f"RM {closing_bal:,.2f}")
+
+        if is_open:
+            with st.expander("Update B/F (Opening Balance) or Header Info", expanded=False):
+                ub1, ub2, ub3 = st.columns([1.2, 1.2, 1.2])
+                edit_bf = ub1.number_input(
+                    "B/F Opening Balance (RM)",
+                    value=bf_amt,
+                    step=50.0,
+                    key=f"pc_edit_bf_{sel_fid}",
+                )
+                edit_period = ub2.text_input(
+                    "Month / Period Label",
+                    value=_clean_cell_str(cur_fund.get("Period_Label")),
+                    key=f"pc_edit_per_{sel_fid}",
+                )
+                edit_pdate = ub3.text_input(
+                    "Period Date (DD.MM.YYYY)",
+                    value=_clean_cell_str(cur_fund.get("Period_Date")),
+                    key=f"pc_edit_pdt_{sel_fid}",
+                )
+                if st.button("Save B/F & Header Changes", key=f"pc_save_bf_{sel_fid}"):
+                    df_funds.at[f_idx, "BF_Balance_RM"] = float(edit_bf)
+                    df_funds.at[f_idx, "Period_Label"] = _clean_cell_str(edit_period)
+                    df_funds.at[f_idx, "Period_Date"] = _clean_cell_str(edit_pdate)
+                    if save_petty_cash_sheets(df_funds, df_entries):
+                        st.success("Updated B/F balance and period info.")
+                        st.rerun()
+
+            st.markdown("### Snap / Upload Receipt or Key In Entry")
+            scan_col1, scan_col2 = st.columns([1.3, 1.3])
+            cam_photo = scan_col1.camera_input(
+                "Snap Receipt Photo (Phone Camera)",
+                key=f"pc_cam_{sel_fid}",
+            )
+            up_receipt = scan_col2.file_uploader(
+                "Or Upload Receipt / Slip (PDF / JPG / PNG)",
+                type=["pdf", "jpg", "jpeg", "png"],
+                key=f"pc_up_{sel_fid}",
+            )
+
+            receipt_source = cam_photo or up_receipt
+            if receipt_source is not None:
+                if st.button("AI Scan Receipt & Pre-Fill Entry", key=f"pc_ai_scan_btn_{sel_fid}"):
+                    keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
+                    if not keys_list and not groq_api_key.strip():
+                        st.error("Enter at least one API Key in the left sidebar first.")
+                    else:
+                        r_bytes = receipt_source.getvalue()
+                        r_name = getattr(receipt_source, "name", f"Snap_{now_my().strftime('%Y%m%d_%H%M%S')}.jpg")
+                        with st.spinner("Scanning receipt with AI..."):
+                            _, _, _, parsed_rcpt, err_rcpt = scan_single_file_worker(
+                                0,
+                                r_name,
+                                r_bytes,
+                                keys_list,
+                                groq_api_key.strip(),
+                                VALID_COMPANIES,
+                                VALID_OUTLETS,
+                            )
+                        if parsed_rcpt:
+                            reconcile_discounts(parsed_rcpt)
+                            prev_seq = int(st.session_state.get(f"pc_draft_{sel_fid}", {}).get("scan_seq", 0))
+                            st.session_state[f"pc_draft_{sel_fid}"] = {
+                                "scan_seq": prev_seq + 1,
+                                "mode": "Expense Claim (- RM OUT)",
+                                "date": _clean_cell_str(parsed_rcpt.get("normalized_date_dd_mm_yyyy"))
+                                if _clean_cell_str(parsed_rcpt.get("normalized_date_dd_mm_yyyy")).upper() != "MISSING"
+                                else today_str,
+                                "desc": f"{_clean_cell_str(parsed_rcpt.get('payee_supplier'))} - {clean_description_text(str(parsed_rcpt.get('item_summary', '')))}".strip(" -"),
+                                "rm_in": 0.0,
+                                "rm_out": float(parsed_rcpt.get("grand_total_payable_rm") or 0.0),
+                                "filename": r_name,
+                                "bytes": r_bytes,
+                                "engine": str(parsed_rcpt.get("_scan_engine", "AI")),
+                            }
+                            st.success(f"Scanned via {parsed_rcpt.get('_scan_engine', 'AI')}! Review and click Add Entry below.")
+                        else:
+                            st.error(f"Scan failed: {err_rcpt}")
+
+            draft_data = st.session_state.get(f"pc_draft_{sel_fid}", {})
+            draft_nonce = f"{draft_data.get('filename', 'manual')}_{draft_data.get('scan_seq', 0)}"
+            default_mode = draft_data.get("mode", "Expense Claim (- RM OUT)")
+            entry_mode = st.radio(
+                "Entry Type",
+                ["Expense Claim (- RM OUT)", "Reimbursement / Top-Up (+ RM IN)"],
+                index=0 if default_mode.startswith("Expense") else 1,
+                horizontal=True,
+                key=f"pc_entry_mode_{sel_fid}_{draft_nonce}",
+            )
+
+            e1, e2, e3 = st.columns([1.0, 2.5, 1.1])
+            in_date = e1.text_input(
+                "Date (DD.MM.YYYY)",
+                value=draft_data.get("date", today_str),
+                key=f"pc_in_dt_{sel_fid}_{draft_nonce}",
+            )
+            in_desc = e2.text_input(
+                "Description",
+                value=draft_data.get("desc", ""),
+                placeholder="e.g. Mr DIY - Cable ties & screws / Float reimbursement",
+                key=f"pc_in_desc_{sel_fid}_{draft_nonce}",
+            )
+            if entry_mode.startswith("Expense"):
+                prefill_amt = float(draft_data.get("rm_out", 0.0) or 0.0)
+                in_amt = e3.number_input(
+                    "RM (OUT)",
+                    min_value=0.0,
+                    value=prefill_amt,
+                    step=5.0,
+                    key=f"pc_in_amt_out_{sel_fid}_{draft_nonce}",
+                )
+                in_rm_in, in_rm_out = 0.0, float(in_amt)
+            else:
+                prefill_amt = float(draft_data.get("rm_in", 0.0) or 0.0)
+                in_amt = e3.number_input(
+                    "RM (IN)",
+                    min_value=0.0,
+                    value=prefill_amt,
+                    step=10.0,
+                    key=f"pc_in_amt_in_{sel_fid}_{draft_nonce}",
+                )
+                in_rm_in, in_rm_out = float(in_amt), 0.0
+
+            if st.button("Add Entry to Ledger", type="primary", key=f"pc_add_entry_btn_{sel_fid}"):
+                if not _clean_cell_str(in_desc):
+                    st.error("Enter Description first.")
+                elif float(in_rm_in) <= 0 and float(in_rm_out) <= 0:
+                    st.error("Enter an amount greater than 0.00.")
+                else:
+                    next_eid = int(df_entries["Entry_ID"].max()) + 1 if not df_entries.empty else 1
+                    saved_rcpt_path = ""
+                    rcpt_fname = draft_data.get("filename", "")
+                    if draft_data.get("bytes"):
+                        safe_r_name = f"PC_{sel_fid}_{next_eid}_{Path(rcpt_fname).name}"
+                        dest_r = UPLOAD_ARCHIVE_DIR / safe_r_name
+                        dest_r.write_bytes(draft_data["bytes"])
+                        gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                        saved_rcpt_path = str(dest_r)
+
+                    new_e_row = {
+                        "Entry_ID": next_eid,
+                        "Fund_ID": sel_fid,
+                        "Entry_Date": _clean_cell_str(in_date) or today_str,
+                        "Description": _clean_cell_str(in_desc),
+                        "RM_In": float(in_rm_in),
+                        "RM_Out": float(in_rm_out),
+                        "Filename": rcpt_fname,
+                        "Source_File_Path": saved_rcpt_path,
+                        "Scan_Engine": draft_data.get("engine", "Manual"),
+                    }
+                    df_entries_up = pd.concat([df_entries, pd.DataFrame([new_e_row])], ignore_index=True)
+                    if save_petty_cash_sheets(df_funds, df_entries_up):
+                        st.session_state.pop(f"pc_draft_{sel_fid}", None)
+                        st.success("Entry added to petty cash ledger.")
+                        st.rerun()
+
+        # --- DISPLAY RUNNING LEDGER TABLE ---
+        st.markdown("### Running Claim Ledger")
+        if fund_entries.empty:
+            st.info(f"No entries yet. B/F Opening Balance is **RM {bf_amt:,.2f}**.")
+        else:
+            ledger_rows = [
+                {
+                    "Entry_ID": 0,
+                    "Date": _clean_cell_str(cur_fund.get("Period_Date")),
+                    "Description": "B/F",
+                    "RM (IN)": 0.0,
+                    "RM (OUT)": 0.0,
+                    "BALANCE": bf_amt,
+                    "Receipt": "",
+                }
+            ]
+            run_b = bf_amt
+            for _, er in fund_entries.iterrows():
+                r_in = float(er.get("RM_In") or 0.0)
+                r_out = float(er.get("RM_Out") or 0.0)
+                run_b = round(run_b + r_in - r_out, 2)
+                ledger_rows.append(
+                    {
+                        "Entry_ID": int(er["Entry_ID"]),
+                        "Date": _clean_cell_str(er.get("Entry_Date")),
+                        "Description": _clean_cell_str(er.get("Description")),
+                        "RM (IN)": r_in,
+                        "RM (OUT)": r_out,
+                        "BALANCE": run_b,
+                        "Receipt": _clean_cell_str(er.get("Filename")),
+                    }
+                )
+            st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
+
+            if is_open:
+                del_opts = {
+                    f"#{int(r['Entry_ID'])} — {r['Entry_Date']} | {r['Description']} (Out: RM {float(r['RM_Out']):,.2f} / In: RM {float(r['RM_In']):,.2f})": int(
+                        r["Entry_ID"]
+                    )
+                    for _, r in fund_entries.iterrows()
+                }
+                del_sel = st.selectbox(
+                    "Remove an Entry (if needed)",
+                    options=["(None)"] + list(del_opts.keys()),
+                    key=f"pc_del_sel_{sel_fid}",
+                )
+                if del_sel != "(None)" and st.button("Delete Selected Entry", key=f"pc_del_btn_{sel_fid}"):
+                    del_eid = del_opts[del_sel]
+                    df_entries_up = df_entries[df_entries["Entry_ID"] != del_eid]
+                    if save_petty_cash_sheets(df_funds, df_entries_up):
+                        st.success("Deleted entry.")
+                        st.rerun()
+
+        # --- FINALIZE & EXPORT (.XLSX, .PDF, COMBINED RECEIPTS) ---
+        st.markdown("---")
+        st.markdown("### Finalize & Export Claim Package (.XLSX + .PDF + Combined Receipts)")
+
+        carry_next = st.checkbox(
+            f"Auto-create next period tracker with Closing Balance (RM {closing_bal:,.2f}) as new B/F",
+            value=True,
+            key=f"pc_carry_chk_{sel_fid}",
+        )
+
+        fin_btn_lbl = (
+            "Finalize Period & Generate Claim Form (.XLSX + .PDF) & Combined Receipts"
+            if is_open
+            else "Re-Generate Claim Form (.XLSX + .PDF) & Combined Receipts"
+        )
+        if st.button(fin_btn_lbl, type="primary", key=f"pc_finalize_btn_{sel_fid}"):
+            try:
+                xlsx_out_path = generate_petty_cash_claim_excel(cur_fund, fund_entries)
+                pdf_out_path = generate_petty_cash_claim_pdf(cur_fund, fund_entries)
+
+                rcpt_paths = [
+                    _clean_cell_str(er.get("Source_File_Path"))
+                    for _, er in fund_entries.iterrows()
+                    if _clean_cell_str(er.get("Source_File_Path"))
+                ]
+                merged_rcpt_path = ""
+                if rcpt_paths:
+                    safe_t = "".join(
+                        c for c in _clean_cell_str(cur_fund.get("Fund_Title")) if c.isalnum() or c in (" ", "_", "-")
+                    ).strip().replace(" ", "_")
+                    merged_rcpt_path = merge_source_documents(
+                        rcpt_paths,
+                        f"Receipts_{sel_fid}_{safe_t}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
+                        out_dir=PETTY_CASH_OUTPUT_DIR,
+                    )
+
+                df_funds.at[f_idx, "Status"] = "FINALIZED"
+                df_funds.at[f_idx, "Finalized_Date"] = today_str
+                df_funds.at[f_idx, "Export_XLSX"] = str(xlsx_out_path)
+                df_funds.at[f_idx, "Export_PDF"] = str(pdf_out_path)
+                df_funds.at[f_idx, "Merged_Receipts_PDF"] = str(merged_rcpt_path)
+
+                if is_open and carry_next:
+                    next_fid = int(df_funds["Fund_ID"].max()) + 1
+                    next_f_row = {
+                        "Fund_ID": next_fid,
+                        "Fund_Title": f"{_clean_cell_str(cur_fund.get('Outlet'))} Petty Cash ({now_my().strftime('%d.%m.%Y')})",
+                        "Company": _clean_cell_str(cur_fund.get("Company")),
+                        "Outlet": _clean_cell_str(cur_fund.get("Outlet")),
+                        "Period_Label": now_my().strftime("%b %Y"),
+                        "Period_Date": today_str,
+                        "BF_Balance_RM": float(closing_bal),
+                        "Status": "OPEN",
+                        "Created_Date": today_str,
+                        "Finalized_Date": "",
+                        "Export_XLSX": "",
+                        "Export_PDF": "",
+                        "Merged_Receipts_PDF": "",
+                    }
+                    df_funds = pd.concat([df_funds, pd.DataFrame([next_f_row])], ignore_index=True)
+
+                if save_petty_cash_sheets(df_funds, df_entries):
+                    st.success("Petty cash claim finalized and synced to Google Drive!")
+                    st.rerun()
+            except Exception as fin_err:
+                st.error(f"Export failed: {fin_err}")
+
+        exp_xlsx_p = ensure_local_file_from_drive(
+            _clean_cell_str(cur_fund.get("Export_XLSX")), PETTY_CASH_OUTPUT_DIR.name
+        )
+        exp_pdf_p = ensure_local_file_from_drive(
+            _clean_cell_str(cur_fund.get("Export_PDF")), PETTY_CASH_OUTPUT_DIR.name
+        )
+        exp_rcpt_p = ensure_local_file_from_drive(
+            _clean_cell_str(cur_fund.get("Merged_Receipts_PDF")), PETTY_CASH_OUTPUT_DIR.name
+        )
+
+        if exp_xlsx_p.exists() or exp_pdf_p.exists() or exp_rcpt_p.exists():
+            d1, d2, d3 = st.columns(3)
+            if exp_xlsx_p.exists():
+                d1.download_button(
+                    label="Download Claim Form (.XLSX)",
+                    data=exp_xlsx_p.read_bytes(),
+                    file_name=exp_xlsx_p.name,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    key=f"dl_pc_xlsx_{sel_fid}",
+                )
+            if exp_pdf_p.exists():
+                d2.download_button(
+                    label="Download Claim Form (.PDF)",
+                    data=exp_pdf_p.read_bytes(),
+                    file_name=exp_pdf_p.name,
+                    mime="application/pdf",
+                    key=f"dl_pc_pdf_{sel_fid}",
+                )
+            if exp_rcpt_p.exists():
+                d3.download_button(
+                    label="Download Combined Receipts (.PDF)",
+                    data=exp_rcpt_p.read_bytes(),
+                    file_name=exp_rcpt_p.name,
+                    mime="application/pdf",
+                    key=f"dl_pc_rcpt_{sel_fid}",
+                )
