@@ -4149,11 +4149,14 @@ with tab_petty_cash:
         tot_out = float(fund_entries["RM_Out"].sum()) if not fund_entries.empty else 0.0
         closing_bal = round(bf_amt + tot_in - tot_out, 2)
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("B/F Opening Balance", f"RM {bf_amt:,.2f}")
-        m2.metric("Total RM (IN)", f"RM {tot_in:,.2f}")
-        m3.metric("Total RM (OUT)", f"RM {tot_out:,.2f}")
-        m4.metric("Current Balance", f"RM {closing_bal:,.2f}")
+        # 2x2 metric grid so full numbers display clearly on mobile screens
+        row_m1, row_m2 = st.columns(2)
+        row_m1.metric("B/F Opening Balance", f"RM {bf_amt:,.2f}")
+        row_m2.metric("Total RM (IN)", f"RM {tot_in:,.2f}")
+
+        row_m3, row_m4 = st.columns(2)
+        row_m3.metric("Total RM (OUT)", f"RM {tot_out:,.2f}")
+        row_m4.metric("Current Balance", f"RM {closing_bal:,.2f}")
 
         if is_open:
             with st.expander("Update B/F (Opening Balance) or Header Info", expanded=False):
@@ -4183,12 +4186,17 @@ with tab_petty_cash:
                         st.rerun()
 
             st.markdown("### Snap / Upload Receipt or Key In Entry")
-            scan_col1, scan_col2 = st.columns([1.3, 1.3])
-            cam_photo = scan_col1.camera_input(
-                "Snap Receipt Photo (Phone Camera)",
-                key=f"pc_cam_{sel_fid}",
+            use_cam = st.checkbox(
+                "Open Phone Camera to Snap Receipt",
+                value=False,
+                key=f"pc_cam_toggle_{sel_fid}",
             )
-            up_receipt = scan_col2.file_uploader(
+            cam_photo = (
+                st.camera_input("Snap Receipt Photo (Phone Camera)", key=f"pc_cam_{sel_fid}")
+                if use_cam
+                else None
+            )
+            up_receipt = st.file_uploader(
                 "Or Upload Receipt / Slip (PDF / JPG / PNG)",
                 type=["pdf", "jpg", "jpeg", "png"],
                 key=f"pc_up_{sel_fid}",
@@ -4196,14 +4204,20 @@ with tab_petty_cash:
 
             receipt_source = cam_photo or up_receipt
             if receipt_source is not None:
-                if st.button("AI Scan Receipt & Pre-Fill Entry", key=f"pc_ai_scan_btn_{sel_fid}"):
+                r_bytes = receipt_source.getvalue()
+                r_name = getattr(
+                    receipt_source,
+                    "name",
+                    f"Snap_{now_my().strftime('%Y%m%d_%H%M%S')}.jpg",
+                )
+                file_sig = f"{sel_fid}:{r_name}:{len(r_bytes)}"
+                if st.session_state.get(f"pc_last_auto_sig_{sel_fid}") != file_sig:
+                    st.session_state[f"pc_last_auto_sig_{sel_fid}"] = file_sig
                     keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
                     if not keys_list and not groq_api_key.strip():
                         st.error("Enter at least one API Key in the left sidebar first.")
                     else:
-                        r_bytes = receipt_source.getvalue()
-                        r_name = getattr(receipt_source, "name", f"Snap_{now_my().strftime('%Y%m%d_%H%M%S')}.jpg")
-                        with st.spinner("Scanning receipt with AI..."):
+                        with st.spinner("Auto-scanning receipt with AI..."):
                             _, _, _, parsed_rcpt, err_rcpt = scan_single_file_worker(
                                 0,
                                 r_name,
@@ -4215,7 +4229,9 @@ with tab_petty_cash:
                             )
                         if parsed_rcpt:
                             reconcile_discounts(parsed_rcpt)
-                            prev_seq = int(st.session_state.get(f"pc_draft_{sel_fid}", {}).get("scan_seq", 0))
+                            prev_seq = int(
+                                st.session_state.get(f"pc_draft_{sel_fid}", {}).get("scan_seq", 0)
+                            )
                             st.session_state[f"pc_draft_{sel_fid}"] = {
                                 "scan_seq": prev_seq + 1,
                                 "mode": "Expense Claim (- RM OUT)",
@@ -4229,9 +4245,9 @@ with tab_petty_cash:
                                 "bytes": r_bytes,
                                 "engine": str(parsed_rcpt.get("_scan_engine", "AI")),
                             }
-                            st.success(f"Scanned via {parsed_rcpt.get('_scan_engine', 'AI')}! Review and click Add Entry below.")
+                            st.rerun()
                         else:
-                            st.error(f"Scan failed: {err_rcpt}")
+                            st.error(f"Auto-scan failed: {err_rcpt}")
 
             draft_data = st.session_state.get(f"pc_draft_{sel_fid}", {})
             draft_nonce = f"{draft_data.get('filename', 'manual')}_{draft_data.get('scan_seq', 0)}"
@@ -4307,6 +4323,7 @@ with tab_petty_cash:
                     df_entries_up = pd.concat([df_entries, pd.DataFrame([new_e_row])], ignore_index=True)
                     if save_petty_cash_sheets(df_funds, df_entries_up):
                         st.session_state.pop(f"pc_draft_{sel_fid}", None)
+                        st.session_state.pop(f"pc_last_auto_sig_{sel_fid}", None)
                         st.success("Entry added to petty cash ledger.")
                         st.rerun()
 
