@@ -1748,7 +1748,12 @@ def run_full_validation(
     )
 
 
-def merge_source_documents(source_paths: list[str], out_pdf_name: str, out_dir: Path | None = None) -> str:
+def merge_source_documents(
+    source_paths: list[str],
+    out_pdf_name: str,
+    out_dir: Path | None = None,
+    sync_drive: bool = True,
+) -> str:
     """Stitches multiple PDF/JPG/PNG files into a single combined PDF."""
     target_dir = out_dir or UPLOAD_ARCHIVE_DIR
     try:
@@ -1781,7 +1786,8 @@ def merge_source_documents(source_paths: list[str], out_pdf_name: str, out_dir: 
             out_p = target_dir / out_pdf_name
             with open(out_p, "wb") as f_out:
                 writer.write(f_out)
-            gdrive_upload_file(out_p, subfolder=target_dir.name)
+            if sync_drive:
+                gdrive_upload_file(out_p, subfolder=target_dir.name)
             return str(out_p)
     except Exception:
         pass
@@ -1966,7 +1972,9 @@ def save_petty_cash_sheets(df_funds: pd.DataFrame, df_entries: pd.DataFrame) -> 
         return False
 
 
-def generate_petty_cash_claim_excel(fund_row: dict, entries_df: pd.DataFrame) -> str:
+def generate_petty_cash_claim_excel(
+    fund_row: dict, entries_df: pd.DataFrame, sync_drive: bool = True
+) -> str:
     """Populates 'petty cash template.xlsx' (sheet 'new') with exact cell mapping."""
     from copy import copy
 
@@ -2043,11 +2051,14 @@ def generate_petty_cash_claim_excel(fund_row: dict, entries_df: pd.DataFrame) ->
     ts = now_my().strftime("%Y%m%d_%H%M%S")
     out_xlsx = PETTY_CASH_OUTPUT_DIR / f"PettyCash_{fund_row['Fund_ID']}_{safe_title}_{ts}.xlsx"
     wb.save(out_xlsx)
-    gdrive_upload_file(out_xlsx, subfolder=PETTY_CASH_OUTPUT_DIR.name)
+    if sync_drive:
+        gdrive_upload_file(out_xlsx, subfolder=PETTY_CASH_OUTPUT_DIR.name)
     return str(out_xlsx)
 
 
-def generate_petty_cash_claim_pdf(fund_row: dict, entries_df: pd.DataFrame) -> str:
+def generate_petty_cash_claim_pdf(
+    fund_row: dict, entries_df: pd.DataFrame, sync_drive: bool = True
+) -> str:
     """Renders a clean portrait A4 PDF matching 'petty cash template.xlsx'."""
     from fpdf import FPDF
 
@@ -2138,7 +2149,8 @@ def generate_petty_cash_claim_pdf(fund_row: dict, entries_df: pd.DataFrame) -> s
     ts = now_my().strftime("%Y%m%d_%H%M%S")
     out_pdf = PETTY_CASH_OUTPUT_DIR / f"PettyCash_{fund_row['Fund_ID']}_{safe_title}_{ts}.pdf"
     pdf.output(str(out_pdf))
-    gdrive_upload_file(out_pdf, subfolder=PETTY_CASH_OUTPUT_DIR.name)
+    if sync_drive:
+        gdrive_upload_file(out_pdf, subfolder=PETTY_CASH_OUTPUT_DIR.name)
     return str(out_pdf)
 
 
@@ -4408,11 +4420,14 @@ with tab_routing:
 with tab_petty_cash:
     df_funds, df_entries = load_petty_cash_sheets()
 
-    with st.expander("Open Petty Cash Period", expanded=df_funds.empty):
+    with st.expander("Open Petty Cash / Monthly Claim Period", expanded=df_funds.empty):
+        st.caption(
+            "Leave **Opening Balance B/F (RM)** at `0.00` if using this ledger as a monthly claim."
+        )
         nf1, nf2 = st.columns(2)
         new_fund_title = nf1.text_input(
-            "Petty Cash Fund / Period",
-            placeholder="e.g. Toppen Petty Cash - Dec 2026",
+            "Fund / Claim Period Name",
+            placeholder="e.g. Monthly Claim - Dec 2026",
             key="pc_new_fund_title",
         )
         new_fund_out = nf2.selectbox(
@@ -4452,9 +4467,9 @@ with tab_petty_cash:
 
         if st.button("Open Fund Period", type="primary", key="pc_create_fund_btn", use_container_width=True):
             if not _clean_cell_str(new_fund_title):
-                st.error("Enter a Petty Cash Fund / Period first.")
+                st.error("Enter a Fund / Claim Period Name first.")
             else:
-                with st.spinner("Opening petty cash period..."):
+                with st.spinner("Opening period..."):
                     next_fid = int(df_funds["Fund_ID"].max()) + 1 if not df_funds.empty else 1
                     new_f_row = {
                         "Fund_ID": next_fid,
@@ -4477,14 +4492,14 @@ with tab_petty_cash:
                         st.rerun()
 
     if not df_funds.empty:
-        st.markdown('<div class="section-title">Petty Cash Summary</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">Petty Cash & Claim Summary</div>', unsafe_allow_html=True)
         df_funds_sorted = df_funds.sort_values(by="Fund_ID", ascending=False)
         fund_options = {
             f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']}": int(r["Fund_ID"])
             for _, r in df_funds_sorted.iterrows()
         }
         selected_fund_lbl = st.selectbox(
-            "Petty Cash Fund",
+            "Active Fund / Claim Period",
             options=list(fund_options.keys()),
             key="pc_active_fund_sel",
         )
@@ -4492,6 +4507,7 @@ with tab_petty_cash:
         f_idx = df_funds[df_funds["Fund_ID"] == sel_fid].index[0]
         cur_fund = df_funds.loc[f_idx].to_dict()
         is_open = _clean_cell_str(cur_fund.get("Status")).upper() == "OPEN"
+        is_pc_test_fund = is_test_company(_clean_cell_str(cur_fund.get("Company")))
 
         st.markdown(
             f'<div class="fund-summary-bar">'
@@ -4546,20 +4562,21 @@ with tab_petty_cash:
                             st.rerun()
 
             st.markdown('<div class="section-title">Post Ledger Entry</div>', unsafe_allow_html=True)
+            up_nonce = st.session_state.get(f"pc_up_nonce_{sel_fid}", 0)
             use_cam = st.checkbox(
                 "Enable Camera Capture",
                 value=False,
-                key=f"pc_cam_toggle_{sel_fid}",
+                key=f"pc_cam_toggle_{sel_fid}_{up_nonce}",
             )
             cam_photo = (
-                st.camera_input("Capture Receipt", key=f"pc_cam_{sel_fid}")
+                st.camera_input("Capture Receipt", key=f"pc_cam_{sel_fid}_{up_nonce}")
                 if use_cam
                 else None
             )
             up_receipt = st.file_uploader(
                 "Attach Receipt / Voucher (Auto-Scans)",
                 type=["pdf", "jpg", "jpeg", "png"],
-                key=f"pc_up_{sel_fid}",
+                key=f"pc_up_{sel_fid}_{up_nonce}",
             )
 
             receipt_source = cam_photo or up_receipt
@@ -4570,7 +4587,7 @@ with tab_petty_cash:
                     "name",
                     f"Snap_{now_my().strftime('%Y%m%d_%H%M%S')}.jpg",
                 )
-                file_sig = f"{sel_fid}:{r_name}:{len(r_bytes)}"
+                file_sig = f"{sel_fid}:{up_nonce}:{r_name}:{len(r_bytes)}"
                 if st.session_state.get(f"pc_last_auto_sig_{sel_fid}") != file_sig:
                     st.session_state[f"pc_last_auto_sig_{sel_fid}"] = file_sig
                     keys_list = [k.strip() for k in api_key_raw.split(",") if k.strip()]
@@ -4660,7 +4677,7 @@ with tab_petty_cash:
                 elif float(in_rm_in) <= 0 and float(in_rm_out) <= 0:
                     st.error("Enter an amount greater than RM 0.00.")
                 else:
-                    with st.spinner("Posting entry to petty cash ledger..."):
+                    with st.spinner("Posting entry to ledger..."):
                         next_eid = int(df_entries["Entry_ID"].max()) + 1 if not df_entries.empty else 1
                         saved_rcpt_path = ""
                         rcpt_fname = draft_data.get("filename", "")
@@ -4668,7 +4685,8 @@ with tab_petty_cash:
                             safe_r_name = f"PC_{sel_fid}_{next_eid}_{Path(rcpt_fname).name}"
                             dest_r = UPLOAD_ARCHIVE_DIR / safe_r_name
                             dest_r.write_bytes(draft_data["bytes"])
-                            gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
+                            if not is_pc_test_fund:
+                                gdrive_upload_file(dest_r, subfolder=UPLOAD_ARCHIVE_DIR.name)
                             saved_rcpt_path = str(dest_r)
 
                         new_e_row = {
@@ -4686,6 +4704,7 @@ with tab_petty_cash:
                         if save_petty_cash_sheets(df_funds, df_entries_up):
                             st.session_state.pop(f"pc_draft_{sel_fid}", None)
                             st.session_state.pop(f"pc_last_auto_sig_{sel_fid}", None)
+                            st.session_state[f"pc_up_nonce_{sel_fid}"] = up_nonce + 1
                             st.success("Ledger entry posted.")
                             st.rerun()
 
@@ -4746,7 +4765,7 @@ with tab_petty_cash:
         st.markdown('<div class="section-title">Period Close & Export</div>', unsafe_allow_html=True)
         carry_next = st.checkbox(
             f"Carry Closing Balance C/F (RM {closing_bal:,.2f}) forward as next B/F",
-            value=True,
+            value=False if bf_amt == 0.0 and tot_in == 0.0 else True,
             key=f"pc_carry_chk_{sel_fid}",
         )
 
@@ -4758,8 +4777,13 @@ with tab_petty_cash:
         if st.button(fin_btn_lbl, type="primary", key=f"pc_finalize_btn_{sel_fid}", use_container_width=True):
             with st.spinner("Generating XLSX, PDF claim schedule, and merged receipts..."):
                 try:
-                    xlsx_out_path = generate_petty_cash_claim_excel(cur_fund, fund_entries)
-                    pdf_out_path = generate_petty_cash_claim_pdf(cur_fund, fund_entries)
+                    sync_pc_drive = not is_pc_test_fund
+                    xlsx_out_path = generate_petty_cash_claim_excel(
+                        cur_fund, fund_entries, sync_drive=sync_pc_drive
+                    )
+                    pdf_out_path = generate_petty_cash_claim_pdf(
+                        cur_fund, fund_entries, sync_drive=sync_pc_drive
+                    )
 
                     rcpt_paths = [
                         _clean_cell_str(er.get("Source_File_Path"))
@@ -4775,6 +4799,7 @@ with tab_petty_cash:
                             rcpt_paths,
                             f"Receipts_{sel_fid}_{safe_t}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
                             out_dir=PETTY_CASH_OUTPUT_DIR,
+                            sync_drive=sync_pc_drive,
                         )
 
                     df_funds.at[f_idx, "Status"] = "FINALIZED"
