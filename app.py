@@ -61,42 +61,52 @@ def inject_refined_css():
         <style>
         .block-container {
             padding-top: 3.6rem !important;
-            padding-bottom: 2.75rem !important;
-            max-width: 1180px;
+            padding-bottom: 3rem !important;
+            max-width: 1140px;
         }
+        /* Executive Header Card */
         .portal-header {
-            background: #0F172A;
+            background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
             color: #F8FAFC;
-            padding: 16px 20px;
-            border-radius: 10px;
-            border: 1px solid #1E293B;
+            padding: 18px 22px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
             margin-top: 4px;
-            margin-bottom: 16px;
+            margin-bottom: 18px;
             width: 100%;
             box-sizing: border-box;
             display: flex;
             flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            gap: 10px;
+            gap: 12px;
         }
         .portal-header > div:first-child {
             min-width: 0;
-            flex: 1 1 240px;
+            flex: 1 1 250px;
+        }
+        .portal-eyebrow {
+            font-size: 0.70rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #38BDF8;
+            margin-bottom: 3px;
         }
         .portal-title {
-            font-size: 1.15rem;
+            font-size: 1.22rem;
             font-weight: 700;
-            letter-spacing: -0.015em;
-            line-height: 1.3;
+            letter-spacing: -0.02em;
+            line-height: 1.25;
             color: #FFFFFF;
             margin: 0;
         }
         .portal-subtitle {
             font-size: 0.82rem;
-            line-height: 1.35;
+            line-height: 1.4;
             color: #94A3B8;
-            margin-top: 3px;
+            margin-top: 4px;
         }
         .portal-meta {
             display: flex;
@@ -105,12 +115,12 @@ def inject_refined_css():
             align-items: center;
         }
         .meta-chip {
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 500;
             color: #E2E8F0;
             background: rgba(255, 255, 255, 0.07);
             border: 1px solid rgba(255, 255, 255, 0.14);
-            padding: 4px 10px;
+            padding: 4px 11px;
             border-radius: 999px;
         }
         .meta-chip-sync {
@@ -123,66 +133,79 @@ def inject_refined_css():
             background: rgba(245, 158, 11, 0.14);
             border-color: rgba(245, 158, 11, 0.35);
         }
+        /* Section Dividers & Context Bars */
+        .section-header {
+            margin: 10px 0 12px 0;
+            padding-bottom: 6px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+        }
         .section-title {
             font-size: 1.02rem;
             font-weight: 700;
             letter-spacing: -0.01em;
-            margin: 8px 0 10px 0;
-            padding-bottom: 6px;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+            margin: 0;
+        }
+        .section-caption {
+            font-size: 0.81rem;
+            color: #64748B;
+            margin-top: 2px;
         }
         .fund-summary-bar {
-            font-size: 0.86rem;
-            color: #94A3B8;
-            background: rgba(148, 163, 184, 0.08);
+            font-size: 0.85rem;
+            background: rgba(148, 163, 184, 0.07);
             border: 1px solid rgba(148, 163, 184, 0.22);
+            border-left: 4px solid #2563EB;
             border-radius: 8px;
-            padding: 9px 13px;
-            margin-bottom: 12px;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            line-height: 1.45;
         }
-        .fund-summary-bar strong {
-            color: inherit;
-        }
+        /* KPI Metric Cards */
         div[data-testid="stMetric"] {
-            background: rgba(148, 163, 184, 0.05);
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            border-top: 3px solid #3B82F6;
-            border-radius: 8px;
-            padding: 11px 14px;
+            background: rgba(148, 163, 184, 0.04);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 10px;
+            padding: 12px 15px;
         }
         div[data-testid="stMetric"] label {
-            font-size: 0.75rem !important;
+            font-size: 0.72rem !important;
+            font-weight: 600 !important;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-            opacity: 0.75;
+            letter-spacing: 0.05em;
+            opacity: 0.72;
         }
         div[data-testid="stMetric"] div[data-testid="stMetricValue"] {
-            font-size: 1.28rem !important;
+            font-size: 1.26rem !important;
             font-weight: 700 !important;
+            letter-spacing: -0.015em;
         }
+        /* Clean Segmented Tabs */
         div[data-baseweb="tab-list"] {
-            gap: 4px;
-            background: rgba(148, 163, 184, 0.07);
+            gap: 6px;
+            background: rgba(148, 163, 184, 0.08);
             padding: 5px;
-            border-radius: 9px;
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            margin-bottom: 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            margin-bottom: 16px;
             overflow-x: auto;
         }
         button[data-baseweb="tab"] {
-            border-radius: 6px !important;
-            padding: 6px 13px !important;
+            border-radius: 7px !important;
+            padding: 7px 14px !important;
             font-size: 0.85rem !important;
             font-weight: 600 !important;
         }
+        /* Expanders & Buttons */
         div[data-testid="stExpander"] {
-            border-radius: 8px !important;
-            border: 1px solid rgba(148, 163, 184, 0.24) !important;
+            border-radius: 10px !important;
+            border: 1px solid rgba(148, 163, 184, 0.22) !important;
             margin-bottom: 10px;
         }
-        .stButton > button {
-            border-radius: 7px !important;
+        .stButton > button, .stDownloadButton > button {
+            border-radius: 8px !important;
             font-weight: 600 !important;
+            padding-top: 0.45rem !important;
+            padding-bottom: 0.45rem !important;
         }
         </style>
         """,
@@ -191,6 +214,14 @@ def inject_refined_css():
 
 
 inject_refined_css()
+
+
+def render_section_header(title: str, caption: str = ""):
+    cap_html = f'<div class="section-caption">{html.escape(caption)}</div>' if caption else ""
+    st.markdown(
+        f'<div class="section-header"><div class="section-title">{html.escape(title)}</div>{cap_html}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def now_my() -> datetime:
@@ -246,14 +277,20 @@ def gdrive_upload_file(local_path: Path, subfolder: str = ""):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            res = json.loads(resp.read().decode("utf-8"))
-            if not res.get("ok"):
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            raw_body = resp.read().decode("utf-8", errors="replace").strip()
+            if not raw_body:
+                return
+            try:
+                res = json.loads(raw_body)
+            except ValueError:
+                return
+            if isinstance(res, dict) and res.get("ok") is False:
                 st.toast(
-                    f"Drive sync failed ({local_path.name}): {res.get('error', 'Unknown error')}"
+                    f"Drive sync warning ({local_path.name}): {res.get('error', 'Unknown error')}"
                 )
     except Exception as e:
-        st.toast(f"Drive sync failed ({local_path.name}): {e}")
+        st.toast(f"Drive sync note ({local_path.name}): {e}")
 
 
 def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") -> bool:
@@ -274,7 +311,7 @@ def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") ->
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             if not res.get("ok") or not res.get("base64"):
                 return False
@@ -675,7 +712,7 @@ def send_batch_prs_via_cpanel_smtp(
         to_raw = str(routing_map.get(comp, {}).get("to", "")).strip()
         to_list = [e.strip() for e in to_raw.split(",") if "@" in e]
         if not to_list:
-            results[rid] = (False, f"No Accounts email configured for '{comp}' (set in Email Routing)")
+            results[rid] = (False, f"No Accounts email configured for '{comp}' (set in Admin & Benchmarks)")
             continue
         grouped_by_company.setdefault(comp, []).append(r)
 
@@ -2914,83 +2951,80 @@ def execute_batch_generation_and_email(
 
 
 # ================= SIDEBAR CONTROLS =================
-st.sidebar.header("Accounts & Dispatch Settings")
-api_key_raw = st.sidebar.text_input(
-    "Primary Vision/OCR Key(s) (comma-separated)",
-    value=get_secret_val("GEMINI_API_KEY", ""),
-    type="password",
-)
-groq_api_key = st.sidebar.text_input(
-    "Secondary Text Engine Key",
-    value=get_secret_val("GROQ_API_KEY", ""),
-    type="password",
-)
-default_requester = st.sidebar.text_input("Prepared / Requested By", value="Chan Yih Haur")
-default_approver = st.sidebar.text_input("Authorized / Approved By", value="DAN YAP / JOE SYA")
+st.sidebar.header("Portal Configuration")
+with st.sidebar.expander("Signatories & Settlement Cycle", expanded=True):
+    default_requester = st.text_input("Prepared / Requested By", value="Chan Yih Haur")
+    default_approver = st.text_input("Authorized / Approved By", value="DAN YAP / JOE SYA")
+    DEFAULT_PRIORITY, AUTO_NEXT_PAY_DATE = get_next_payment_cycle()
+    default_pay_date = st.text_input(
+        "Default Settlement Date (DD.MM.YYYY)", value=AUTO_NEXT_PAY_DATE
+    )
+    auto_sync_pay_date = st.checkbox(
+        "Auto-Sync Date on Cycle Change", value=True
+    )
 
-DEFAULT_PRIORITY, AUTO_NEXT_PAY_DATE = get_next_payment_cycle()
-default_pay_date = st.sidebar.text_input(
-    "Default Settlement Date (DD.MM.YYYY)", value=AUTO_NEXT_PAY_DATE
-)
-auto_sync_pay_date = st.sidebar.checkbox(
-    "Auto-Sync Settlement Date on Cycle Change", value=True
-)
+with st.sidebar.expander("cPanel SMTP Dispatch", expanded=False):
+    auto_send_email = st.checkbox(
+        "Auto-Dispatch Requisitions to Accounts", value=True
+    )
+    save_webmail_sent = st.checkbox(
+        "Archive Copy in Webmail 'Sent' Folder", value=True
+    )
+    cpanel_host = st.text_input(
+        "SMTP Host",
+        value=get_secret_val("CPANEL_SMTP_HOST", "mail.theparenthood.com.my"),
+    )
+    cpanel_port = st.number_input(
+        "SMTP Port", min_value=25, max_value=2525, value=587
+    )
+    cpanel_ssl = st.checkbox("Use Direct SSL (Port 465)", value=False)
+    cpanel_user = st.text_input(
+        "Sender Email",
+        value=get_secret_val("CPANEL_EMAIL_USER", "yih.haur@theparenthood.com.my"),
+    )
+    cpanel_pass = st.text_input(
+        "Email Password",
+        value=get_secret_val("CPANEL_EMAIL_PASS", ""),
+        type="password",
+    )
+    cpanel_global_cc = st.text_input(
+        "Always CC (comma-separated)",
+        value=get_secret_val("CPANEL_GLOBAL_CC", ""),
+    )
+    if st.button("Verify SMTP Connection", use_container_width=True):
+        if not cpanel_host or not cpanel_user or not cpanel_pass:
+            st.error("Enter SMTP Host, Sender Email, and Password first.")
+        else:
+            with st.spinner("Testing SMTP connection..."):
+                try:
+                    srv, used_port = open_cpanel_smtp_connection(
+                        cpanel_host, int(cpanel_port), cpanel_user, cpanel_pass, cpanel_ssl
+                    )
+                    srv.quit()
+                    st.success(f"Connected (Port {used_port}).")
+                except Exception as smtp_err:
+                    st.error(f"Connection failed: {smtp_err}")
 
-st.sidebar.markdown("---")
-st.sidebar.subheader("cPanel SMTP Dispatch")
-auto_send_email = st.sidebar.checkbox(
-    "Auto-Dispatch Requisitions to Accounts", value=True
-)
-save_webmail_sent = st.sidebar.checkbox(
-    "Archive Copy in Webmail 'Sent' Folder", value=True
-)
-cpanel_host = st.sidebar.text_input(
-    "SMTP Host",
-    value=get_secret_val("CPANEL_SMTP_HOST", "mail.theparenthood.com.my"),
-)
-cpanel_port = st.sidebar.number_input(
-    "SMTP Port (587 STARTTLS / 465 SSL)", min_value=25, max_value=2525, value=587
-)
-cpanel_ssl = st.sidebar.checkbox("Use Direct SSL (Port 465)", value=False)
-cpanel_user = st.sidebar.text_input(
-    "Sender Email",
-    value=get_secret_val("CPANEL_EMAIL_USER", "yih.haur@theparenthood.com.my"),
-)
-cpanel_pass = st.sidebar.text_input(
-    "Email Password",
-    value=get_secret_val("CPANEL_EMAIL_PASS", ""),
-    type="password",
-)
-cpanel_global_cc = st.sidebar.text_input(
-    "Always CC (comma-separated)",
-    value=get_secret_val("CPANEL_GLOBAL_CC", ""),
-)
-
-if st.sidebar.button("Verify SMTP Connection", use_container_width=True):
-    if not cpanel_host or not cpanel_user or not cpanel_pass:
-        st.sidebar.error("Enter SMTP Host, Sender Email, and Password first.")
-    else:
-        with st.sidebar.status("Testing SMTP connection..."):
-            try:
-                srv, used_port = open_cpanel_smtp_connection(
-                    cpanel_host, int(cpanel_port), cpanel_user, cpanel_pass, cpanel_ssl
-                )
-                srv.quit()
-                st.sidebar.success(f"Connected (Port {used_port}).")
-            except Exception as smtp_err:
-                st.sidebar.error(f"Connection failed: {smtp_err}")
-
-st.sidebar.markdown("---")
-st.sidebar.subheader("Audit Thresholds")
-price_tolerance = st.sidebar.slider(
-    "Unit Rate Variance Alert (%)", min_value=5, max_value=50, value=20
-)
-max_doc_age_days = st.sidebar.number_input(
-    "Invoice Aging Alert (Days)", min_value=15, max_value=365, value=60
-)
-enable_market_check = st.sidebar.checkbox(
-    "Flag Suspect Market Rates", value=True
-)
+with st.sidebar.expander("AI Keys & Audit Thresholds", expanded=False):
+    api_key_raw = st.text_input(
+        "Primary Vision/OCR Key(s)",
+        value=get_secret_val("GEMINI_API_KEY", ""),
+        type="password",
+    )
+    groq_api_key = st.text_input(
+        "Secondary Text Engine Key",
+        value=get_secret_val("GROQ_API_KEY", ""),
+        type="password",
+    )
+    price_tolerance = st.slider(
+        "Unit Rate Variance Alert (%)", min_value=5, max_value=50, value=20
+    )
+    max_doc_age_days = st.number_input(
+        "Invoice Aging Alert (Days)", min_value=15, max_value=365, value=60
+    )
+    enable_market_check = st.checkbox(
+        "Flag Suspect Market Rates", value=True
+    )
 
 gdrive_srv, gdrive_fid = get_gdrive_client()
 current_my_now = now_my()
@@ -3003,8 +3037,9 @@ st.markdown(
     f"""
     <div class="portal-header">
         <div>
-            <div class="portal-title">The Parenthood &mdash; Finance &amp; Petty Cash Portal</div>
-            <div class="portal-subtitle">Requisition Audit, Accounts Dispatch &amp; Petty Cash Ledger</div>
+            <div class="portal-eyebrow">Parenthood Venture Sdn Bhd</div>
+            <div class="portal-title">Finance &amp; Petty Cash Portal</div>
+            <div class="portal-subtitle">Payment Requisition Audit, Accounts Dispatch &amp; Claim Ledger</div>
         </div>
         <div class="portal-meta">
             <span class="meta-chip">{current_my_now.strftime('%d %b %Y, %H:%M')} MYT</span>
@@ -3016,28 +3051,27 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_upload, tab_log, tab_prices, tab_routing, tab_petty_cash = st.tabs(
+tab_upload, tab_log, tab_petty_cash, tab_admin = st.tabs(
     [
         "Requisitions",
-        "Audit Log & Approvals",
-        "Price Benchmarks",
-        "Email Routing",
+        "Register & Approvals",
         "Petty Cash & Claims",
+        "Admin & Benchmarks",
     ]
 )
 
-# ================= TAB 1: SCAN & VALIDATE FIRST =================
+# ================= TAB 1: REQUISITIONS =================
 with tab_upload:
-    st.markdown('<div class="section-title">Invoice & Claim Audit</div>', unsafe_allow_html=True)
-    st.caption(
-        f"Verifies invoice status, entity-outlet mapping, tax/discount math, duplicate entries, and >{price_tolerance}% unit rate variances."
+    render_section_header(
+        "Invoice & Quotation Audit",
+        f"Validates entity-outlet ownership, tax/discount math, duplicates, and >{price_tolerance}% unit rate variances.",
     )
 
     if "uploader_key" not in st.session_state:
         st.session_state["uploader_key"] = 0
 
     uploaded_files = st.file_uploader(
-        "Upload Supplier Invoices or Quotations (PDF / JPG / PNG)",
+        "Upload Supplier Documents (PDF / JPG / PNG)",
         type=["pdf", "jpg", "jpeg", "png"],
         accept_multiple_files=True,
         key=f"inv_uploader_{st.session_state['uploader_key']}",
@@ -3475,22 +3509,25 @@ with tab_upload:
                 st.rerun()
 
     if not pending_queue.empty:
-        st.markdown('<div class="section-title">Pending Approval Queue</div>', unsafe_allow_html=True)
-        h_col1, h_col2 = st.columns([4, 1])
         ready_cnt = int((pending_queue["Status"] == "READY TO GENERATE").sum())
         review_cnt = int((pending_queue["Status"] == "REJECTED").sum())
         q_total_rm = float(pending_queue["Amount_RM"].fillna(0.0).sum())
 
-        h_col1.caption(f"{len(pending_queue)} voucher(s) • {ready_cnt} verified • {review_cnt} exception(s)")
-        if h_col2.button("Clear View", use_container_width=True):
-            st.session_state["active_batch_ids"] = []
-            st.session_state["hide_pending_queue"] = True
-            st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
-            st.rerun()
+        render_section_header(
+            "Pending Approval Queue",
+            f"{len(pending_queue)} voucher(s) • {ready_cnt} verified • {review_cnt} exception(s)",
+        )
 
-        qm1, qm2 = st.columns(2)
+        qm1, qm2, qm3 = st.columns([2, 2, 1])
         qm1.metric("Pending Vouchers", f"{len(pending_queue)}")
         qm2.metric("Net Payable Total", f"RM {q_total_rm:,.2f}")
+        with qm3:
+            st.write("")
+            if st.button("Clear View", use_container_width=True):
+                st.session_state["active_batch_ids"] = []
+                st.session_state["hide_pending_queue"] = True
+                st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+                st.rerun()
 
         total_remaining = len(pending_queue)
         top_batch_label = (
@@ -3758,19 +3795,26 @@ with tab_upload:
                 st.warning(f"Voucher Issued (Dispatch Pending) — {notice_txt}")
         st.session_state["last_email_notices"] = []
 
-# ================= TAB 2: REQUISITION LOG & APPROVAL LISTING =================
+# ================= TAB 2: REGISTER & APPROVALS =================
 with tab_log:
     df_hist, df_items_log = load_excel_sheets()
 
     if df_hist.empty:
         st.info("No requisition entries in the register yet.")
     else:
-        st.markdown('<div class="section-title">Requisition Register</div>', unsafe_allow_html=True)
-        smart_query = st.text_input(
-            "Search Register",
-            placeholder="Supplier, doc no., outlet, entity, paid, particulars, amount, urgent...",
-            key="tab2_smart_search",
+        render_section_header(
+            "Requisition Register",
+            "Filter submitted vouchers, record payment receipts, download approval packs, or inspect documents.",
         )
+
+        s_col1, s_col2 = st.columns([4, 1])
+        smart_query = s_col1.text_input(
+            "Search Register",
+            placeholder="Supplier, doc no., outlet, entity, paid, particulars, amount...",
+            key="tab2_smart_search",
+            label_visibility="collapsed",
+        )
+        show_all_cols = s_col2.checkbox("Full Columns", value=False, key="tab2_full_cols")
 
         f1, f2, f3 = st.columns(3)
         all_statuses = sorted(df_hist["Status"].dropna().unique().tolist())
@@ -3779,7 +3823,7 @@ with tab_log:
             if any(s in all_statuses for s in ["GENERATED", "PAID"])
             else all_statuses
         )
-        sel_status = f1.multiselect("Voucher Status", all_statuses, default=default_statuses)
+        sel_status = f1.multiselect("Status", all_statuses, default=default_statuses)
         sel_company = f2.multiselect(
             "Paying Entity", sorted(df_hist["Paying_Company"].dropna().unique().tolist())
         )
@@ -3839,47 +3883,74 @@ with tab_log:
                 mask = mask & combined_blob.str.contains(re.escape(tok), na=False)
             view = view[mask]
 
-        k1, k2 = st.columns(2)
+        paid_cnt = int((view["Status"] == "PAID").sum())
+        unpaid_cnt = int((view["Status"] == "GENERATED").sum())
+        k1, k2, k3 = st.columns(3)
         k1.metric("Filtered Vouchers", f"{len(view)}")
         k2.metric("Total Net Payable", f"RM {float(view['Amount_RM'].fillna(0.0).sum()):,.2f}")
+        k3.metric("Paid / Unpaid", f"{paid_cnt} / {unpaid_cnt}")
 
         display_view = view.copy()
         display_view["Payment_Receipt"] = display_view["Payment_Receipt_File"].apply(
             lambda p: Path(_clean_cell_str(p)).name if _clean_cell_str(p) else ""
         )
 
+        compact_cols = [
+            "Record_ID",
+            "Status",
+            "Paying_Company",
+            "Payee_Supplier",
+            "Doc_No",
+            "Amount_RM",
+            "Requested_Payment_Date",
+            "Paid_Date",
+        ]
+        full_cols = [
+            "Record_ID",
+            "Status",
+            "Paid_Date",
+            "Payment_Receipt",
+            "Email_Status",
+            "Submitted_Date",
+            "Doc_Date",
+            "Paying_Company",
+            "Outlet",
+            "Payee_Supplier",
+            "Doc_No",
+            "Amount_RM",
+            "Priority",
+            "Requested_Payment_Date",
+            "Remarks",
+        ]
         st.dataframe(
-            display_view[
-                [
-                    "Record_ID",
-                    "Status",
-                    "Paid_Date",
-                    "Payment_Receipt",
-                    "Email_Status",
-                    "Submitted_Date",
-                    "Doc_Date",
-                    "Paying_Company",
-                    "Outlet",
-                    "Payee_Supplier",
-                    "Doc_No",
-                    "Amount_RM",
-                    "Priority",
-                    "Requested_Payment_Date",
-                    "Remarks",
-                ]
-            ],
+            display_view[full_cols if show_all_cols else compact_cols],
             use_container_width=True,
             hide_index=True,
         )
 
-        paid_candidates = df_hist[
-            ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
-        ].sort_values(by="Record_ID", ascending=False)
-        if not paid_candidates.empty:
-            with st.expander("Upload Payment Receipt & Mark PAID", expanded=False):
-                st.caption(
-                    "Attach a bank transfer slip or payment receipt to mark a voucher as **PAID** and store it for later retrieval."
-                )
+        # Clean Workspace Action Switcher (replaces 6 stacked expanders)
+        render_section_header("Voucher Actions & Exports")
+        action_mode = st.radio(
+            "Select Action",
+            [
+                "Mark PAID & Receipt",
+                "Documents & Viewer",
+                "Exports & Approval Pack",
+                "Accounts Dispatch",
+                "Consolidate / Re-Issue",
+            ],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="tab2_action_mode",
+        )
+
+        if action_mode == "Mark PAID & Receipt":
+            paid_candidates = df_hist[
+                ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
+            ].sort_values(by="Record_ID", ascending=False)
+            if paid_candidates.empty:
+                st.info("No active vouchers available.")
+            else:
                 pay_map = {
                     f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
                         r["Record_ID"]
@@ -3908,7 +3979,7 @@ with tab_log:
 
                 existing_pay_file = _clean_cell_str(cur_pay_row.get("Payment_Receipt_File"))
                 if existing_pay_file:
-                    st.caption(f"Current saved receipt: **{Path(existing_pay_file).name}**")
+                    st.caption(f"Saved receipt on file: **{Path(existing_pay_file).name}**")
 
                 if st.button(
                     "Mark as PAID & Save Receipt",
@@ -3939,321 +4010,147 @@ with tab_log:
                                 )
                                 st.rerun()
 
-        gen_forms = view[view["Status"].isin(["GENERATED", "PAID"])]
-        if not view.empty:
-            st.markdown('<div class="section-title">Approval Pack & Exports</div>', unsafe_allow_html=True)
-            batch_desc = (
-                ", ".join(sel_sub_date)
-                if sel_sub_date
-                else f"Filtered Vouchers ({now_my().strftime('%d.%m.%Y')})"
-            )
-            approval_xlsx_bytes = build_approval_listing_excel(
-                view, default_requester, default_approver, batch_desc
-            )
+        elif action_mode == "Documents & Viewer":
+            if view.empty:
+                st.info("No records match current filters.")
+            else:
+                record_options = [
+                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Payee_Supplier']} ({r['Doc_No']}) | {r['Filename']}"
+                    for _, r in view.iterrows()
+                ]
+                chosen_rec = st.selectbox("Voucher Record", record_options)
+                chosen_id = int(chosen_rec.split("—")[0].replace("#", "").split()[0].strip())
+                rec_row = view[view["Record_ID"] == chosen_id].iloc[0]
 
-            dl1, dl2, dl3 = st.columns(3)
-            dl1.download_button(
-                label="Approval Listing (.XLSX)",
-                data=approval_xlsx_bytes,
-                file_name=f"Payment_Approval_Listing_{now_my().strftime('%Y%m%d')}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                type="primary",
-                use_container_width=True,
-            )
-
-            zip_ready_rows = view[view["Excel_Form_File"].apply(lambda x: bool(_clean_cell_str(x)))]
-            if not zip_ready_rows.empty:
-                zip_buf = io.BytesIO()
-                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                    for _, row in zip_ready_rows.iterrows():
-                        fp = ensure_local_file_from_drive(
-                            str(row["Excel_Form_File"]), OUTPUT_DIR.name
-                        )
-                        if fp.exists():
-                            zf.write(fp, arcname=fp.name)
-                dl2.download_button(
-                    label=f"PR Vouchers (.ZIP • {len(zip_ready_rows)})",
-                    data=zip_buf.getvalue(),
-                    file_name=f"Parenthood_PR_Forms_{now_my().strftime('%Y%m%d')}.zip",
-                    mime="application/zip",
-                    use_container_width=True,
+                fp_single = ensure_local_file_from_drive(
+                    str(rec_row.get("Excel_Form_File", "")), OUTPUT_DIR.name
                 )
-
-            if LOG_EXCEL_FILE.exists():
-                with open(LOG_EXCEL_FILE, "rb") as f_log:
-                    dl3.download_button(
-                        label="Requisition Register (.XLSX)",
-                        data=f_log.read(),
-                        file_name=f"My_Submission_Log_{now_my().strftime('%Y%m%d')}.xlsx",
+                if fp_single.exists():
+                    st.download_button(
+                        label=f"Download PR Voucher ({fp_single.name})",
+                        data=fp_single.read_bytes(),
+                        file_name=fp_single.name,
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key=f"dl_single_{chosen_id}",
                         use_container_width=True,
                     )
 
-            with st.expander("Approval Schedule Summary", expanded=False):
+                raw_src = _clean_cell_str(rec_row.get("Source_File_Path"))
+                raw_pay_rcpt = _clean_cell_str(rec_row.get("Payment_Receipt_File"))
+                paid_dt_val = _clean_cell_str(rec_row.get("Paid_Date"))
+
+                doc_choices = []
+                if raw_pay_rcpt:
+                    doc_choices.append("Payment Receipt")
+                if raw_src:
+                    doc_choices.append("Supplier Invoice / Source Document")
+
+                if doc_choices:
+                    selected_doc_kind = st.radio(
+                        "Document to View / Download",
+                        options=doc_choices,
+                        horizontal=True,
+                        key=f"doc_kind_{chosen_id}",
+                    )
+                    if selected_doc_kind == "Payment Receipt":
+                        with st.spinner("Retrieving payment receipt..."):
+                            p_file = ensure_local_file_from_drive(
+                                raw_pay_rcpt, UPLOAD_ARCHIVE_DIR.name
+                            )
+                        if p_file.exists():
+                            p_bytes = p_file.read_bytes()
+                            dt_note = f" (Paid: {paid_dt_val})" if paid_dt_val else ""
+                            st.download_button(
+                                label=f"Download Payment Receipt ({p_file.name}){dt_note}",
+                                data=p_bytes,
+                                file_name=p_file.name,
+                                mime="application/octet-stream",
+                                key=f"dl_pay_rcpt_{chosen_id}",
+                                use_container_width=True,
+                            )
+                            render_document_viewer(p_bytes, p_file.name, height=560)
+                        else:
+                            st.warning("Payment receipt file could not be retrieved.")
+                    else:
+                        with st.spinner("Retrieving source document..."):
+                            s_file = ensure_local_file_from_drive(
+                                raw_src, UPLOAD_ARCHIVE_DIR.name
+                            )
+                        if s_file.exists():
+                            s_bytes = s_file.read_bytes()
+                            st.download_button(
+                                label=f"Download Source Document ({s_file.name})",
+                                data=s_bytes,
+                                file_name=s_file.name,
+                                mime="application/octet-stream",
+                                key=f"dl_src_doc_{chosen_id}",
+                                use_container_width=True,
+                            )
+                            render_document_viewer(s_bytes, str(rec_row["Filename"]), height=560)
+                        else:
+                            st.info("Source invoice file not found.")
+                else:
+                    st.info("No supporting invoice or payment receipt attached for this record.")
+
+        elif action_mode == "Exports & Approval Pack":
+            if view.empty:
+                st.info("No records match current filters.")
+            else:
+                batch_desc = (
+                    ", ".join(sel_sub_date)
+                    if sel_sub_date
+                    else f"Filtered Vouchers ({now_my().strftime('%d.%m.%Y')})"
+                )
+                approval_xlsx_bytes = build_approval_listing_excel(
+                    view, default_requester, default_approver, batch_desc
+                )
+
+                dl1, dl2, dl3 = st.columns(3)
+                dl1.download_button(
+                    label="Approval Listing (.XLSX)",
+                    data=approval_xlsx_bytes,
+                    file_name=f"Payment_Approval_Listing_{now_my().strftime('%Y%m%d')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                    use_container_width=True,
+                )
+
+                zip_ready_rows = view[view["Excel_Form_File"].apply(lambda x: bool(_clean_cell_str(x)))]
+                if not zip_ready_rows.empty:
+                    zip_buf = io.BytesIO()
+                    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                        for _, row in zip_ready_rows.iterrows():
+                            fp = ensure_local_file_from_drive(
+                                str(row["Excel_Form_File"]), OUTPUT_DIR.name
+                            )
+                            if fp.exists():
+                                zf.write(fp, arcname=fp.name)
+                    dl2.download_button(
+                        label=f"PR Vouchers (.ZIP • {len(zip_ready_rows)})",
+                        data=zip_buf.getvalue(),
+                        file_name=f"Parenthood_PR_Forms_{now_my().strftime('%Y%m%d')}.zip",
+                        mime="application/zip",
+                        use_container_width=True,
+                    )
+
+                if LOG_EXCEL_FILE.exists():
+                    with open(LOG_EXCEL_FILE, "rb") as f_log:
+                        dl3.download_button(
+                            label="Requisition Register (.XLSX)",
+                            data=f_log.read(),
+                            file_name=f"My_Submission_Log_{now_my().strftime('%Y%m%d')}.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True,
+                        )
+
                 summary_text = build_approval_text_summary(view, batch_desc)
                 st.code(summary_text, language=None)
 
-        merge_candidates = df_hist[
-            ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
-        ].sort_values(by="Record_ID", ascending=False)
-        if len(merge_candidates) >= 2:
-            with st.expander("Consolidate Vouchers into One PR", expanded=False):
-                merge_map = {
-                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
-                        r["Record_ID"]
-                    )
-                    for _, r in merge_candidates.iterrows()
-                }
-                chosen_merge_labels = st.multiselect(
-                    "Select 2 or more vouchers to consolidate",
-                    options=list(merge_map.keys()),
-                    key="tab2_merge_select",
-                )
-
-                default_merged_payee = ""
-                if len(chosen_merge_labels) >= 1:
-                    first_rid = merge_map[chosen_merge_labels[0]]
-                    first_rows = df_hist[df_hist["Record_ID"] == first_rid]
-                    if not first_rows.empty:
-                        default_merged_payee = _clean_cell_str(first_rows.iloc[0]["Payee_Supplier"])
-
-                custom_merge_payee = st.text_input(
-                    "Consolidated Supplier / Payee",
-                    value=default_merged_payee,
-                    key="tab2_merge_payee_input",
-                )
-                m_chk1, m_chk2 = st.columns(2)
-                gen_merged_now = m_chk1.checkbox(
-                    "Issue consolidated PR voucher",
-                    value=True,
-                    key="tab2_merge_gen_now",
-                )
-                email_merged_now = m_chk2.checkbox(
-                    "Dispatch to Accounts now",
-                    value=False,
-                    key="tab2_merge_email_now",
-                )
-
-                if st.button(
-                    f"Consolidate {len(chosen_merge_labels)} Voucher(s)",
-                    type="primary",
-                    disabled=len(chosen_merge_labels) < 2,
-                    key="tab2_merge_btn",
-                    use_container_width=True,
-                ):
-                    with st.spinner("Consolidating vouchers and generating PR..."):
-                        sel_merge_ids = [merge_map[lbl] for lbl in chosen_merge_labels]
-                        rows_to_merge = df_hist[df_hist["Record_ID"].isin(sel_merge_ids)].sort_values(
-                            by="Record_ID", ascending=True
-                        )
-                        if len(rows_to_merge) < 2:
-                            st.error("Select at least 2 valid vouchers to consolidate.")
-                        else:
-                            _, df_items_m = load_excel_sheets()
-                            primary_idx = rows_to_merge.index[0]
-                            primary_rid = int(rows_to_merge.iloc[0]["Record_ID"])
-                            secondary_indices = list(rows_to_merge.index[1:])
-
-                            final_merged_payee = (
-                                _clean_cell_str(custom_merge_payee)
-                                or _clean_cell_str(rows_to_merge.iloc[0]["Payee_Supplier"])
-                            )
-
-                            sum_sub = round(
-                                sum(float(x.get("Subtotal_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                            )
-                            sum_disc = round(
-                                sum(float(x.get("Discount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                            )
-                            sum_tax = round(
-                                sum(float(x.get("Tax_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                            )
-                            sum_full_total = round(
-                                sum(
-                                    float(x.get("Full_Doc_Total_RM") or x.get("Amount_RM") or 0.0)
-                                    for _, x in rows_to_merge.iterrows()
-                                ),
-                                2,
-                            )
-                            sum_amt = round(
-                                sum(float(x.get("Amount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
-                            )
-
-                            doc_nos = []
-                            remarks_list = []
-                            filenames_list = []
-                            line_summaries = []
-                            src_paths_list = []
-                            for _, mr in rows_to_merge.iterrows():
-                                d_no = _clean_cell_str(mr.get("Doc_No"))
-                                if d_no and d_no not in doc_nos:
-                                    doc_nos.append(d_no)
-                                rem_s = _clean_cell_str(mr.get("Remarks"))
-                                if rem_s and rem_s not in remarks_list:
-                                    remarks_list.append(rem_s)
-                                fn_s = _clean_cell_str(mr.get("Filename"))
-                                if fn_s and fn_s not in filenames_list:
-                                    filenames_list.append(fn_s)
-                                ls_s = _clean_cell_str(mr.get("Line_Items_Summary"))
-                                if ls_s and ls_s not in line_summaries:
-                                    line_summaries.append(ls_s)
-                                sp_s = _clean_cell_str(mr.get("Source_File_Path"))
-                                if sp_s:
-                                    src_paths_list.append(sp_s)
-
-                            merged_id_list_str = ", ".join(
-                                f"#{int(x['Record_ID'])}" for _, x in rows_to_merge.iterrows()
-                            )
-                            df_hist.at[primary_idx, "Payee_Supplier"] = final_merged_payee
-                            df_hist.at[primary_idx, "Doc_No"] = " & ".join(doc_nos) if doc_nos else _clean_cell_str(rows_to_merge.iloc[0]["Doc_No"])
-                            df_hist.at[primary_idx, "Subtotal_RM"] = sum_sub
-                            df_hist.at[primary_idx, "Discount_RM"] = sum_disc
-                            df_hist.at[primary_idx, "Tax_RM"] = sum_tax
-                            df_hist.at[primary_idx, "Full_Doc_Total_RM"] = sum_full_total
-                            df_hist.at[primary_idx, "Payment_Pct"] = 100.0
-                            df_hist.at[primary_idx, "Amount_RM"] = sum_amt
-                            df_hist.at[primary_idx, "Remarks"] = (
-                                " + ".join(remarks_list) if remarks_list else _clean_cell_str(rows_to_merge.iloc[0]["Remarks"])
-                            )
-                            if len(src_paths_list) >= 2:
-                                merged_doc_path = merge_source_documents(
-                                    src_paths_list,
-                                    f"MERGED_{primary_rid}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
-                                    out_dir=UPLOAD_ARCHIVE_DIR,
-                                )
-                                if merged_doc_path:
-                                    df_hist.at[primary_idx, "Source_File_Path"] = merged_doc_path
-                                    df_hist.at[primary_idx, "Filename"] = Path(merged_doc_path).name
-                            elif filenames_list:
-                                df_hist.at[primary_idx, "Filename"] = " + ".join(filenames_list)
-
-                            if line_summaries:
-                                df_hist.at[primary_idx, "Line_Items_Summary"] = " | ".join(line_summaries)
-                            if not _clean_cell_str(df_hist.at[primary_idx, "Requested_Payment_Date"]):
-                                df_hist.at[primary_idx, "Requested_Payment_Date"] = default_pay_date
-                            if not _clean_cell_str(df_hist.at[primary_idx, "Requested_By"]):
-                                df_hist.at[primary_idx, "Requested_By"] = default_requester
-                            if not _clean_cell_str(df_hist.at[primary_idx, "Approved_By"]):
-                                df_hist.at[primary_idx, "Approved_By"] = default_approver
-
-                            for s_idx in secondary_indices:
-                                df_hist.at[s_idx, "Status"] = "MERGED (ARCHIVED)"
-                                df_hist.at[s_idx, "Amount_RM"] = 0.0
-                                df_hist.at[s_idx, "Full_Doc_Total_RM"] = 0.0
-                                df_hist.at[s_idx, "Validation_Flags"] = f"Merged into Record #{primary_rid} ({merged_id_list_str})"
-
-                            merged_rec_dict = df_hist.loc[primary_idx].to_dict()
-                            if gen_merged_now:
-                                try:
-                                    new_pr_path = generate_pr_excel(merged_rec_dict)
-                                    df_hist.at[primary_idx, "Submitted_Date"] = today_str
-                                    df_hist.at[primary_idx, "Status"] = "GENERATED"
-                                    df_hist.at[primary_idx, "Excel_Form_File"] = str(new_pr_path)
-                                    df_hist.at[primary_idx, "Validation_Flags"] = (
-                                        f"Combined from {merged_id_list_str}"
-                                    )
-                                    merged_rec_dict = df_hist.loc[primary_idx].to_dict()
-
-                                    if email_merged_now:
-                                        routing_map = load_email_routing()
-                                        res_m = send_batch_prs_via_cpanel_smtp(
-                                            cpanel_host,
-                                            int(cpanel_port),
-                                            cpanel_user,
-                                            cpanel_pass,
-                                            cpanel_ssl,
-                                            [merged_rec_dict],
-                                            routing_map,
-                                            cpanel_global_cc,
-                                            save_webmail_sent,
-                                        )
-                                        ok_m, msg_m = res_m.get(primary_rid, (False, "Not processed"))
-                                        df_hist.at[primary_idx, "Email_Status"] = (
-                                            f"SENT ({msg_m})" if ok_m else f"FAILED ({msg_m})"
-                                        )
-                                except Exception as m_err:
-                                    st.error(f"Consolidated entries saved, but PR voucher generation failed: {m_err}")
-                            else:
-                                df_hist.at[primary_idx, "Status"] = "READY TO GENERATE"
-                                df_hist.at[primary_idx, "Validation_Flags"] = (
-                                    f"Combined from {merged_id_list_str}"
-                                )
-
-                            if save_excel_sheets(df_hist, df_items_m):
-                                st.success(
-                                    f"Consolidated {merged_id_list_str} into Record #{primary_rid} (RM {sum_amt:,.2f})."
-                                )
-                                st.rerun()
-
-        if not view.empty:
-            with st.expander("Issue / Re-Issue PR Vouchers", expanded=False):
-                regen_map = {
-                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
-                        r["Record_ID"]
-                    )
-                    for _, r in view.iterrows()
-                }
-                chosen_regen = st.multiselect(
-                    "Select Voucher(s)",
-                    options=list(regen_map.keys()),
-                )
-                send_on_regen = st.checkbox(
-                    "Dispatch to Accounts after issuing",
-                    value=False,
-                    key="send_on_regen_chk",
-                )
-                if st.button(
-                    f"Issue {len(chosen_regen)} Voucher(s)",
-                    key="tab2_regen_btn",
-                    disabled=not chosen_regen,
-                    use_container_width=True,
-                ):
-                    with st.spinner(f"Issuing {len(chosen_regen)} PR voucher(s)..."):
-                        _, df_items_tmp = load_excel_sheets()
-                        regen_records = []
-                        for lbl in chosen_regen:
-                            rid = regen_map[lbl]
-                            t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
-                            row_dict = df_hist.loc[t_idx].to_dict()
-                            if not _clean_cell_str(row_dict.get("Submitted_Date")):
-                                df_hist.at[t_idx, "Submitted_Date"] = today_str
-                                row_dict["Submitted_Date"] = today_str
-                            if not _clean_cell_str(row_dict.get("Requested_Payment_Date")):
-                                df_hist.at[t_idx, "Requested_Payment_Date"] = default_pay_date
-                                row_dict["Requested_Payment_Date"] = default_pay_date
-                            new_xlsx = generate_pr_excel(row_dict)
-                            if _clean_cell_str(df_hist.at[t_idx, "Status"]).upper() != "PAID":
-                                df_hist.at[t_idx, "Status"] = "GENERATED"
-                            df_hist.at[t_idx, "Excel_Form_File"] = str(new_xlsx)
-                            regen_records.append(df_hist.loc[t_idx].to_dict())
-
-                        if send_on_regen and regen_records:
-                            routing_map = load_email_routing()
-                            batch_res = send_batch_prs_via_cpanel_smtp(
-                                cpanel_host,
-                                int(cpanel_port),
-                                cpanel_user,
-                                cpanel_pass,
-                                cpanel_ssl,
-                                regen_records,
-                                routing_map,
-                                cpanel_global_cc,
-                                save_webmail_sent,
-                            )
-                            for rec in regen_records:
-                                rid = int(rec["Record_ID"])
-                                ok, msg = batch_res.get(rid, (False, "Not processed"))
-                                t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
-                                df_hist.at[t_idx, "Email_Status"] = (
-                                    f"SENT ({msg})" if ok else f"FAILED ({msg})"
-                                )
-
-                        if save_excel_sheets(df_hist, df_items_tmp):
-                            st.success(f"Issued {len(chosen_regen)} PR voucher(s).")
-                            st.rerun()
-
-        if not gen_forms.empty:
-            with st.expander("Accounts Batch Dispatch", expanded=False):
+        elif action_mode == "Accounts Dispatch":
+            gen_forms = view[view["Status"].isin(["GENERATED", "PAID"])]
+            if gen_forms.empty:
+                st.info("No issued vouchers in current filter.")
+            else:
                 rec_map = {
                     f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f} [{r.get('Email_Status', '')}]": int(
                         r["Record_ID"]
@@ -4275,6 +4172,7 @@ with tab_log:
                 if st.button(
                     f"Dispatch {len(chosen_labels)} Voucher(s)",
                     key="batch_resend_email_btn",
+                    type="primary",
                     disabled=not chosen_labels,
                     use_container_width=True,
                 ):
@@ -4308,148 +4206,281 @@ with tab_log:
                                 st.error(f"#{rid}: {msg}")
                         save_excel_sheets(df_hist, df_items_tmp)
 
-        if not view.empty:
-            with st.expander("Supporting Documents, Payment Receipts & Voucher Downloads", expanded=False):
-                record_options = [
-                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Payee_Supplier']} ({r['Doc_No']}) | {r['Filename']}"
-                    for _, r in view.iterrows()
-                ]
-                if record_options:
-                    chosen_rec = st.selectbox("Voucher Record", record_options)
-                    chosen_id = int(chosen_rec.split("—")[0].replace("#", "").split()[0].strip())
-                    rec_row = view[view["Record_ID"] == chosen_id].iloc[0]
-
-                    fp_single = ensure_local_file_from_drive(
-                        str(rec_row.get("Excel_Form_File", "")), OUTPUT_DIR.name
+        elif action_mode == "Consolidate / Re-Issue":
+            sub_tool = st.radio(
+                "Tool",
+                ["Consolidate Vouchers into One PR", "Re-Issue PR Vouchers"],
+                horizontal=True,
+                key="tab2_sub_tool",
+            )
+            if sub_tool == "Consolidate Vouchers into One PR":
+                merge_candidates = df_hist[
+                    ~df_hist["Status"].astype(str).str.contains("ARCHIVED", case=False, na=False)
+                ].sort_values(by="Record_ID", ascending=False)
+                if len(merge_candidates) < 2:
+                    st.info("Need at least 2 active vouchers to consolidate.")
+                else:
+                    merge_map = {
+                        f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
+                            r["Record_ID"]
+                        )
+                        for _, r in merge_candidates.iterrows()
+                    }
+                    chosen_merge_labels = st.multiselect(
+                        "Select 2 or more vouchers to consolidate",
+                        options=list(merge_map.keys()),
+                        key="tab2_merge_select",
                     )
-                    if fp_single.exists():
-                        st.download_button(
-                            label=f"Download PR Voucher ({fp_single.name})",
-                            data=fp_single.read_bytes(),
-                            file_name=fp_single.name,
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            key=f"dl_single_{chosen_id}",
-                            use_container_width=True,
-                        )
 
-                    raw_src = _clean_cell_str(rec_row.get("Source_File_Path"))
-                    raw_pay_rcpt = _clean_cell_str(rec_row.get("Payment_Receipt_File"))
-                    paid_dt_val = _clean_cell_str(rec_row.get("Paid_Date"))
+                    default_merged_payee = ""
+                    if len(chosen_merge_labels) >= 1:
+                        first_rid = merge_map[chosen_merge_labels[0]]
+                        first_rows = df_hist[df_hist["Record_ID"] == first_rid]
+                        if not first_rows.empty:
+                            default_merged_payee = _clean_cell_str(first_rows.iloc[0]["Payee_Supplier"])
 
-                    doc_choices = []
-                    if raw_src:
-                        doc_choices.append("Supplier Invoice / Source Document")
-                    if raw_pay_rcpt:
-                        doc_choices.append("Payment Receipt")
+                    custom_merge_payee = st.text_input(
+                        "Consolidated Supplier / Payee",
+                        value=default_merged_payee,
+                        key="tab2_merge_payee_input",
+                    )
+                    m_chk1, m_chk2 = st.columns(2)
+                    gen_merged_now = m_chk1.checkbox(
+                        "Issue consolidated PR voucher",
+                        value=True,
+                        key="tab2_merge_gen_now",
+                    )
+                    email_merged_now = m_chk2.checkbox(
+                        "Dispatch to Accounts now",
+                        value=False,
+                        key="tab2_merge_email_now",
+                    )
 
-                    if doc_choices:
-                        selected_doc_kind = st.radio(
-                            "Document to View / Download",
-                            options=doc_choices,
-                            horizontal=True,
-                            key=f"doc_kind_{chosen_id}",
-                        )
-                        if selected_doc_kind == "Payment Receipt":
-                            with st.spinner("Retrieving payment receipt..."):
-                                p_file = ensure_local_file_from_drive(
-                                    raw_pay_rcpt, UPLOAD_ARCHIVE_DIR.name
-                                )
-                            if p_file.exists():
-                                p_bytes = p_file.read_bytes()
-                                dt_note = f" (Paid: {paid_dt_val})" if paid_dt_val else ""
-                                st.download_button(
-                                    label=f"Download Payment Receipt ({p_file.name}){dt_note}",
-                                    data=p_bytes,
-                                    file_name=p_file.name,
-                                    mime="application/octet-stream",
-                                    key=f"dl_pay_rcpt_{chosen_id}",
-                                    use_container_width=True,
-                                )
-                                render_document_viewer(p_bytes, p_file.name, height=560)
+                    if st.button(
+                        f"Consolidate {len(chosen_merge_labels)} Voucher(s)",
+                        type="primary",
+                        disabled=len(chosen_merge_labels) < 2,
+                        key="tab2_merge_btn",
+                        use_container_width=True,
+                    ):
+                        with st.spinner("Consolidating vouchers and generating PR..."):
+                            sel_merge_ids = [merge_map[lbl] for lbl in chosen_merge_labels]
+                            rows_to_merge = df_hist[df_hist["Record_ID"].isin(sel_merge_ids)].sort_values(
+                                by="Record_ID", ascending=True
+                            )
+                            if len(rows_to_merge) < 2:
+                                st.error("Select at least 2 valid vouchers to consolidate.")
                             else:
-                                st.warning("Payment receipt file could not be retrieved.")
-                        else:
-                            with st.spinner("Retrieving source document..."):
-                                s_file = ensure_local_file_from_drive(
-                                    raw_src, UPLOAD_ARCHIVE_DIR.name
+                                _, df_items_m = load_excel_sheets()
+                                primary_idx = rows_to_merge.index[0]
+                                primary_rid = int(rows_to_merge.iloc[0]["Record_ID"])
+                                secondary_indices = list(rows_to_merge.index[1:])
+
+                                final_merged_payee = (
+                                    _clean_cell_str(custom_merge_payee)
+                                    or _clean_cell_str(rows_to_merge.iloc[0]["Payee_Supplier"])
                                 )
-                            if s_file.exists():
-                                s_bytes = s_file.read_bytes()
-                                st.download_button(
-                                    label=f"Download Source Document ({s_file.name})",
-                                    data=s_bytes,
-                                    file_name=s_file.name,
-                                    mime="application/octet-stream",
-                                    key=f"dl_src_doc_{chosen_id}",
-                                    use_container_width=True,
+
+                                sum_sub = round(
+                                    sum(float(x.get("Subtotal_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
                                 )
-                                render_document_viewer(s_bytes, str(rec_row["Filename"]), height=560)
-                            else:
-                                st.info("Source invoice file not found.")
-                    else:
-                        st.info("No supporting invoice or payment receipt attached for this record.")
+                                sum_disc = round(
+                                    sum(float(x.get("Discount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                                )
+                                sum_tax = round(
+                                    sum(float(x.get("Tax_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                                )
+                                sum_full_total = round(
+                                    sum(
+                                        float(x.get("Full_Doc_Total_RM") or x.get("Amount_RM") or 0.0)
+                                        for _, x in rows_to_merge.iterrows()
+                                    ),
+                                    2,
+                                )
+                                sum_amt = round(
+                                    sum(float(x.get("Amount_RM") or 0.0) for _, x in rows_to_merge.iterrows()), 2
+                                )
 
-# ================= TAB 3: ITEM PRICE BENCHMARK HISTORY =================
-with tab_prices:
-    st.markdown('<div class="section-title">Unit Rate Benchmark History</div>', unsafe_allow_html=True)
-    _, df_prices = load_excel_sheets()
-    if df_prices.empty:
-        st.info("Unit rates are logged automatically as requisitions are issued.")
-    else:
-        search_item = st.text_input(
-            "Filter Line Item",
-            placeholder="e.g. RCCB, CAT6, LED, Chemical wash",
-        )
-        p_view = df_prices.sort_values(by="Record_ID", ascending=False)
-        if search_item:
-            p_view = p_view[
-                p_view["Item_Description"]
-                .astype(str)
-                .str.contains(search_item, case=False, na=False)
-            ]
-        st.dataframe(p_view, use_container_width=True, hide_index=True)
+                                doc_nos = []
+                                remarks_list = []
+                                filenames_list = []
+                                line_summaries = []
+                                src_paths_list = []
+                                for _, mr in rows_to_merge.iterrows():
+                                    d_no = _clean_cell_str(mr.get("Doc_No"))
+                                    if d_no and d_no not in doc_nos:
+                                        doc_nos.append(d_no)
+                                    rem_s = _clean_cell_str(mr.get("Remarks"))
+                                    if rem_s and rem_s not in remarks_list:
+                                        remarks_list.append(rem_s)
+                                    fn_s = _clean_cell_str(mr.get("Filename"))
+                                    if fn_s and fn_s not in filenames_list:
+                                        filenames_list.append(fn_s)
+                                    ls_s = _clean_cell_str(mr.get("Line_Items_Summary"))
+                                    if ls_s and ls_s not in line_summaries:
+                                        line_summaries.append(ls_s)
+                                    sp_s = _clean_cell_str(mr.get("Source_File_Path"))
+                                    if sp_s:
+                                        src_paths_list.append(sp_s)
 
-# ================= TAB 4: ACCOUNTS EMAIL ROUTING =================
-with tab_routing:
-    st.markdown('<div class="section-title">Entity Accounts Routing</div>', unsafe_allow_html=True)
-    st.caption(
-        f"Assign Accounts PIC recipients per entity (separate multiple addresses with commas). **{TEST_COMPANY_NAME}** sends `[TEST EMAIL — DO NOT PROCESS]` emails without logging records."
-    )
-    routing_data = load_email_routing()
-    updated_routing = {}
+                                merged_id_list_str = ", ".join(
+                                    f"#{int(x['Record_ID'])}" for _, x in rows_to_merge.iterrows()
+                                )
+                                df_hist.at[primary_idx, "Payee_Supplier"] = final_merged_payee
+                                df_hist.at[primary_idx, "Doc_No"] = " & ".join(doc_nos) if doc_nos else _clean_cell_str(rows_to_merge.iloc[0]["Doc_No"])
+                                df_hist.at[primary_idx, "Subtotal_RM"] = sum_sub
+                                df_hist.at[primary_idx, "Discount_RM"] = sum_disc
+                                df_hist.at[primary_idx, "Tax_RM"] = sum_tax
+                                df_hist.at[primary_idx, "Full_Doc_Total_RM"] = sum_full_total
+                                df_hist.at[primary_idx, "Payment_Pct"] = 100.0
+                                df_hist.at[primary_idx, "Amount_RM"] = sum_amt
+                                df_hist.at[primary_idx, "Remarks"] = (
+                                    " + ".join(remarks_list) if remarks_list else _clean_cell_str(rows_to_merge.iloc[0]["Remarks"])
+                                )
+                                if len(src_paths_list) >= 2:
+                                    merged_doc_path = merge_source_documents(
+                                        src_paths_list,
+                                        f"MERGED_{primary_rid}_{now_my().strftime('%Y%m%d_%H%M%S')}.pdf",
+                                        out_dir=UPLOAD_ARCHIVE_DIR,
+                                    )
+                                    if merged_doc_path:
+                                        df_hist.at[primary_idx, "Source_File_Path"] = merged_doc_path
+                                        df_hist.at[primary_idx, "Filename"] = Path(merged_doc_path).name
+                                elif filenames_list:
+                                    df_hist.at[primary_idx, "Filename"] = " + ".join(filenames_list)
 
-    for i, comp in enumerate(VALID_COMPANIES):
-        allowed_str = (
-            "Sandbox Test Entity (No Record Saved)"
-            if is_test_company(comp)
-            else ", ".join(get_allowed_outlets_for_company(comp))
-        )
-        st.markdown(f"**{comp}** — _{allowed_str}_")
-        c_to, c_cc = st.columns(2)
-        to_val = c_to.text_input(
-            "To (Test Inbox)" if is_test_company(comp) else "To (Accounts PIC)",
-            value=routing_data.get(comp, {}).get("to", ""),
-            key=f"route_to_{i}",
-            placeholder="accounts@theparenthood.com.my",
-        )
-        cc_val = c_cc.text_input(
-            "CC",
-            value=routing_data.get(comp, {}).get("cc", ""),
-            key=f"route_cc_{i}",
-            placeholder="finance@theparenthood.com.my",
-        )
-        updated_routing[comp] = {"to": to_val.strip(), "cc": cc_val.strip()}
+                                if line_summaries:
+                                    df_hist.at[primary_idx, "Line_Items_Summary"] = " | ".join(line_summaries)
+                                if not _clean_cell_str(df_hist.at[primary_idx, "Requested_Payment_Date"]):
+                                    df_hist.at[primary_idx, "Requested_Payment_Date"] = default_pay_date
+                                if not _clean_cell_str(df_hist.at[primary_idx, "Requested_By"]):
+                                    df_hist.at[primary_idx, "Requested_By"] = default_requester
+                                if not _clean_cell_str(df_hist.at[primary_idx, "Approved_By"]):
+                                    df_hist.at[primary_idx, "Approved_By"] = default_approver
 
-    if st.button("Save Routing Rules", type="primary", use_container_width=True):
-        with st.spinner("Saving email routing rules..."):
-            save_email_routing(updated_routing)
-            st.success("Routing rules saved.")
+                                for s_idx in secondary_indices:
+                                    df_hist.at[s_idx, "Status"] = "MERGED (ARCHIVED)"
+                                    df_hist.at[s_idx, "Amount_RM"] = 0.0
+                                    df_hist.at[s_idx, "Full_Doc_Total_RM"] = 0.0
+                                    df_hist.at[s_idx, "Validation_Flags"] = f"Merged into Record #{primary_rid} ({merged_id_list_str})"
 
-# ================= TAB 5: PETTY CASH & CLAIM TRACKER =================
+                                merged_rec_dict = df_hist.loc[primary_idx].to_dict()
+                                if gen_merged_now:
+                                    try:
+                                        new_pr_path = generate_pr_excel(merged_rec_dict)
+                                        df_hist.at[primary_idx, "Submitted_Date"] = today_str
+                                        df_hist.at[primary_idx, "Status"] = "GENERATED"
+                                        df_hist.at[primary_idx, "Excel_Form_File"] = str(new_pr_path)
+                                        df_hist.at[primary_idx, "Validation_Flags"] = (
+                                            f"Combined from {merged_id_list_str}"
+                                        )
+                                        merged_rec_dict = df_hist.loc[primary_idx].to_dict()
+
+                                        if email_merged_now:
+                                            routing_map = load_email_routing()
+                                            res_m = send_batch_prs_via_cpanel_smtp(
+                                                cpanel_host,
+                                                int(cpanel_port),
+                                                cpanel_user,
+                                                cpanel_pass,
+                                                cpanel_ssl,
+                                                [merged_rec_dict],
+                                                routing_map,
+                                                cpanel_global_cc,
+                                                save_webmail_sent,
+                                            )
+                                            ok_m, msg_m = res_m.get(primary_rid, (False, "Not processed"))
+                                            df_hist.at[primary_idx, "Email_Status"] = (
+                                                f"SENT ({msg_m})" if ok_m else f"FAILED ({msg_m})"
+                                            )
+                                    except Exception as m_err:
+                                        st.error(f"Consolidated entries saved, but PR voucher generation failed: {m_err}")
+                                else:
+                                    df_hist.at[primary_idx, "Status"] = "READY TO GENERATE"
+                                    df_hist.at[primary_idx, "Validation_Flags"] = (
+                                        f"Combined from {merged_id_list_str}"
+                                    )
+
+                                if save_excel_sheets(df_hist, df_items_m):
+                                    st.success(
+                                        f"Consolidated {merged_id_list_str} into Record #{primary_rid} (RM {sum_amt:,.2f})."
+                                    )
+                                    st.rerun()
+            else:
+                if view.empty:
+                    st.info("No records match current filters.")
+                else:
+                    regen_map = {
+                        f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
+                            r["Record_ID"]
+                        )
+                        for _, r in view.iterrows()
+                    }
+                    chosen_regen = st.multiselect(
+                        "Select Voucher(s)",
+                        options=list(regen_map.keys()),
+                    )
+                    send_on_regen = st.checkbox(
+                        "Dispatch to Accounts after issuing",
+                        value=False,
+                        key="send_on_regen_chk",
+                    )
+                    if st.button(
+                        f"Issue {len(chosen_regen)} Voucher(s)",
+                        key="tab2_regen_btn",
+                        type="primary",
+                        disabled=not chosen_regen,
+                        use_container_width=True,
+                    ):
+                        with st.spinner(f"Issuing {len(chosen_regen)} PR voucher(s)..."):
+                            _, df_items_tmp = load_excel_sheets()
+                            regen_records = []
+                            for lbl in chosen_regen:
+                                rid = regen_map[lbl]
+                                t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                                row_dict = df_hist.loc[t_idx].to_dict()
+                                if not _clean_cell_str(row_dict.get("Submitted_Date")):
+                                    df_hist.at[t_idx, "Submitted_Date"] = today_str
+                                    row_dict["Submitted_Date"] = today_str
+                                if not _clean_cell_str(row_dict.get("Requested_Payment_Date")):
+                                    df_hist.at[t_idx, "Requested_Payment_Date"] = default_pay_date
+                                    row_dict["Requested_Payment_Date"] = default_pay_date
+                                new_xlsx = generate_pr_excel(row_dict)
+                                if _clean_cell_str(df_hist.at[t_idx, "Status"]).upper() != "PAID":
+                                    df_hist.at[t_idx, "Status"] = "GENERATED"
+                                df_hist.at[t_idx, "Excel_Form_File"] = str(new_xlsx)
+                                regen_records.append(df_hist.loc[t_idx].to_dict())
+
+                            if send_on_regen and regen_records:
+                                routing_map = load_email_routing()
+                                batch_res = send_batch_prs_via_cpanel_smtp(
+                                    cpanel_host,
+                                    int(cpanel_port),
+                                    cpanel_user,
+                                    cpanel_pass,
+                                    cpanel_ssl,
+                                    regen_records,
+                                    routing_map,
+                                    cpanel_global_cc,
+                                    save_webmail_sent,
+                                )
+                                for rec in regen_records:
+                                    rid = int(rec["Record_ID"])
+                                    ok, msg = batch_res.get(rid, (False, "Not processed"))
+                                    t_idx = df_hist[df_hist["Record_ID"] == rid].index[0]
+                                    df_hist.at[t_idx, "Email_Status"] = (
+                                        f"SENT ({msg})" if ok else f"FAILED ({msg})"
+                                    )
+
+                            if save_excel_sheets(df_hist, df_items_tmp):
+                                st.success(f"Issued {len(chosen_regen)} PR voucher(s).")
+                                st.rerun()
+
+# ================= TAB 3: PETTY CASH & CLAIMS =================
 with tab_petty_cash:
     df_funds, df_entries = load_petty_cash_sheets()
 
-    with st.expander("Open Petty Cash / Monthly Claim Period", expanded=df_funds.empty):
+    with st.expander("Open New Petty Cash / Monthly Claim Period", expanded=df_funds.empty):
         st.caption(
             "**Monthly Claim** reminds you before month-end cut-off (leave B/F at `0.00`). **Long-Term Project** stays open across months without month-end alerts."
         )
@@ -4482,7 +4513,7 @@ with tab_petty_cash:
             key="pc_new_fund_comp",
         )
 
-        nf5, nf6 = st.columns(2)
+        nf5, nf6, nf7 = st.columns(3)
         new_fund_period = nf5.text_input(
             "Accounting Period",
             value=now_my().strftime("%b %Y"),
@@ -4493,8 +4524,7 @@ with tab_petty_cash:
             value=today_str,
             key="pc_new_fund_date",
         )
-
-        new_fund_bf = st.number_input(
+        new_fund_bf = nf7.number_input(
             "Opening Balance B/F (RM)",
             value=0.0,
             step=50.0,
@@ -4529,7 +4559,7 @@ with tab_petty_cash:
                         st.rerun()
 
     if not df_funds.empty:
-        st.markdown('<div class="section-title">Petty Cash & Claim Summary</div>', unsafe_allow_html=True)
+        render_section_header("Petty Cash & Claim Ledger")
         df_funds_sorted = df_funds.sort_values(by="Fund_ID", ascending=False)
         fund_options = {
             f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']} ({_clean_cell_str(r.get('Ledger_Type')) or 'Monthly Claim'})": int(
@@ -4595,7 +4625,7 @@ with tab_petty_cash:
         row_m4.metric("Closing Balance (C/F)", f"RM {closing_bal:,.2f}")
 
         if is_open:
-            with st.expander("Adjust Opening Balance B/F & Period", expanded=False):
+            with st.expander("Period Settings (Opening Balance B/F & Ledger Mode)", expanded=False):
                 ub1, ub2 = st.columns(2)
                 edit_bf = ub1.number_input(
                     "Opening Balance B/F (RM)",
@@ -4626,17 +4656,17 @@ with tab_petty_cash:
                     value=_clean_cell_str(cur_fund.get("Period_Date")),
                     key=f"pc_edit_pdt_{sel_fid}",
                 )
-                if st.button("Update Period Header", key=f"pc_save_bf_{sel_fid}", use_container_width=True):
-                    with st.spinner("Updating period header..."):
+                if st.button("Save Period Settings", key=f"pc_save_bf_{sel_fid}", use_container_width=True):
+                    with st.spinner("Updating period settings..."):
                         df_funds.at[f_idx, "BF_Balance_RM"] = float(edit_bf)
                         df_funds.at[f_idx, "Ledger_Type"] = edit_ltype
                         df_funds.at[f_idx, "Period_Label"] = _clean_cell_str(edit_period)
                         df_funds.at[f_idx, "Period_Date"] = _clean_cell_str(edit_pdate)
                         if save_petty_cash_sheets(df_funds, df_entries):
-                            st.success("Period header updated.")
+                            st.success("Period settings updated.")
                             st.rerun()
 
-            st.markdown('<div class="section-title">Post Ledger Entry</div>', unsafe_allow_html=True)
+            render_section_header("Post Ledger Entry")
             up_nonce = st.session_state.get(f"pc_up_nonce_{sel_fid}", 0)
             use_cam = st.checkbox(
                 "Enable Camera Capture",
@@ -4783,7 +4813,7 @@ with tab_petty_cash:
                             st.success("Ledger entry posted.")
                             st.rerun()
 
-        st.markdown('<div class="section-title">Statement Ledger</div>', unsafe_allow_html=True)
+        render_section_header("Statement Ledger")
         if fund_entries.empty:
             st.info(f"No postings yet. Opening Balance B/F is **RM {bf_amt:,.2f}**.")
         else:
@@ -4837,7 +4867,7 @@ with tab_petty_cash:
                                 st.success("Entry removed.")
                                 st.rerun()
 
-        st.markdown('<div class="section-title">Period Close & Export</div>', unsafe_allow_html=True)
+        render_section_header("Period Close & Export")
         default_carry = cur_ledger_type == "Long-Term Project"
         carry_next = st.checkbox(
             f"Carry Closing Balance C/F (RM {closing_bal:,.2f}) forward as next B/F",
@@ -4950,3 +4980,75 @@ with tab_petty_cash:
                     key=f"dl_pc_rcpt_{sel_fid}",
                     use_container_width=True,
                 )
+
+# ================= TAB 4: ADMIN & BENCHMARKS =================
+with tab_admin:
+    admin_section = st.radio(
+        "Section",
+        ["Entity Accounts Routing", "Unit Rate Benchmark History"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="tab4_admin_section",
+    )
+
+    if admin_section == "Entity Accounts Routing":
+        render_section_header(
+            "Entity Accounts Routing",
+            f"Assign Accounts PIC recipients per entity. {TEST_COMPANY_NAME} sends [TEST EMAIL — DO NOT PROCESS] emails without logging records.",
+        )
+        routing_data = load_email_routing()
+        updated_routing = {}
+
+        # Pin Test Sandbox Sdn Bhd first for quick access
+        ordered_companies = [TEST_COMPANY_NAME] + [
+            c for c in VALID_COMPANIES if not is_test_company(c)
+        ]
+
+        for i, comp in enumerate(ordered_companies):
+            allowed_str = (
+                "Sandbox Test Entity (No Record Saved)"
+                if is_test_company(comp)
+                else ", ".join(get_allowed_outlets_for_company(comp))
+            )
+            st.markdown(f"**{comp}** — _{allowed_str}_")
+            c_to, c_cc = st.columns(2)
+            to_val = c_to.text_input(
+                "To (Test Inbox)" if is_test_company(comp) else "To (Accounts PIC)",
+                value=routing_data.get(comp, {}).get("to", ""),
+                key=f"route_to_{i}",
+                placeholder="accounts@theparenthood.com.my",
+            )
+            cc_val = c_cc.text_input(
+                "CC",
+                value=routing_data.get(comp, {}).get("cc", ""),
+                key=f"route_cc_{i}",
+                placeholder="finance@theparenthood.com.my",
+            )
+            updated_routing[comp] = {"to": to_val.strip(), "cc": cc_val.strip()}
+
+        if st.button("Save Routing Rules", type="primary", use_container_width=True):
+            with st.spinner("Saving email routing rules..."):
+                save_email_routing(updated_routing)
+                st.success("Routing rules saved.")
+
+    else:
+        render_section_header(
+            "Unit Rate Benchmark History",
+            "Historical line-item rates logged automatically from verified requisitions.",
+        )
+        _, df_prices = load_excel_sheets()
+        if df_prices.empty:
+            st.info("Unit rates are logged automatically as requisitions are issued.")
+        else:
+            search_item = st.text_input(
+                "Filter Line Item",
+                placeholder="e.g. RCCB, CAT6, LED, Chemical wash",
+            )
+            p_view = df_prices.sort_values(by="Record_ID", ascending=False)
+            if search_item:
+                p_view = p_view[
+                    p_view["Item_Description"]
+                    .astype(str)
+                    .str.contains(search_item, case=False, na=False)
+                ]
+            st.dataframe(p_view, use_container_width=True, hide_index=True)
