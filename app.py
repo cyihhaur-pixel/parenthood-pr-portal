@@ -1,4 +1,5 @@
 import base64
+import calendar
 import html
 import imaplib
 import io
@@ -44,6 +45,7 @@ UPLOAD_ARCHIVE_DIR.mkdir(exist_ok=True)
 MAX_PARALLEL_SCANS = 6
 MY_TZ = ZoneInfo("Asia/Kuala_Lumpur")
 TEST_COMPANY_NAME = "Test Sandbox Sdn Bhd"
+LEDGER_TYPE_OPTIONS = ["Monthly Claim", "Long-Term Project"]
 # =================================================
 
 st.set_page_config(
@@ -480,6 +482,7 @@ ITEM_HISTORY_COLS = [
 PC_FUNDS_COLS = [
     "Fund_ID",
     "Fund_Title",
+    "Ledger_Type",
     "Company",
     "Outlet",
     "Period_Label",
@@ -511,6 +514,22 @@ def _clean_cell_str(val) -> str:
         return ""
     s = str(val).strip()
     return "" if s.lower() in ("nan", "none", "nat") else s
+
+
+def get_fund_cutoff_info(fund_row: dict, ref_dt: datetime) -> tuple[str, int, bool]:
+    """Returns (ledger_type, days_left_in_period_month, is_overdue_month)."""
+    l_type = _clean_cell_str(fund_row.get("Ledger_Type"))
+    if l_type not in LEDGER_TYPE_OPTIONS:
+        l_type = "Monthly Claim"
+
+    p_date = parse_dd_mm_yyyy_to_date(_clean_cell_str(fund_row.get("Period_Date")))
+    last_day = calendar.monthrange(p_date.year, p_date.month)[1]
+    cutoff_date = p_date.replace(day=last_day)
+    today_date = ref_dt.date()
+
+    if today_date > cutoff_date:
+        return l_type, 0, True
+    return l_type, (cutoff_date - today_date).days, False
 
 
 def normalize_log_dtypes(df_sub: pd.DataFrame) -> pd.DataFrame:
@@ -1932,7 +1951,14 @@ def _cached_read_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
 
     for col in PC_FUNDS_COLS:
         if col not in df_funds.columns:
-            df_funds[col] = 0.0 if col == "BF_Balance_RM" else (0 if col == "Fund_ID" else "")
+            if col == "BF_Balance_RM":
+                df_funds[col] = 0.0
+            elif col == "Fund_ID":
+                df_funds[col] = 0
+            elif col == "Ledger_Type":
+                df_funds[col] = "Monthly Claim"
+            else:
+                df_funds[col] = ""
     for col in PC_ENTRIES_COLS:
         if col not in df_entries.columns:
             df_entries[col] = 0.0 if col in ("RM_In", "RM_Out") else (0 if col in ("Entry_ID", "Fund_ID") else "")
@@ -1940,8 +1966,11 @@ def _cached_read_petty_cash_sheets() -> tuple[pd.DataFrame, pd.DataFrame]:
     if not df_funds.empty:
         df_funds["Fund_ID"] = pd.to_numeric(df_funds["Fund_ID"], errors="coerce").fillna(0).astype(int)
         df_funds["BF_Balance_RM"] = pd.to_numeric(df_funds["BF_Balance_RM"], errors="coerce").fillna(0.0)
-        for c in ("Fund_Title", "Company", "Outlet", "Period_Label", "Period_Date", "Status", "Created_Date", "Finalized_Date", "Export_XLSX", "Export_PDF", "Merged_Receipts_PDF"):
+        for c in ("Fund_Title", "Ledger_Type", "Company", "Outlet", "Period_Label", "Period_Date", "Status", "Created_Date", "Finalized_Date", "Export_XLSX", "Export_PDF", "Merged_Receipts_PDF"):
             df_funds[c] = df_funds[c].apply(_clean_cell_str).astype(object)
+        df_funds["Ledger_Type"] = df_funds["Ledger_Type"].apply(
+            lambda x: x if x in LEDGER_TYPE_OPTIONS else "Monthly Claim"
+        )
 
     if not df_entries.empty:
         df_entries["Entry_ID"] = pd.to_numeric(df_entries["Entry_ID"], errors="coerce").fillna(0).astype(int)
@@ -4422,43 +4451,50 @@ with tab_petty_cash:
 
     with st.expander("Open Petty Cash / Monthly Claim Period", expanded=df_funds.empty):
         st.caption(
-            "Leave **Opening Balance B/F (RM)** at `0.00` if using this ledger as a monthly claim."
+            "**Monthly Claim** reminds you before month-end cut-off (leave B/F at `0.00`). **Long-Term Project** stays open across months without month-end alerts."
         )
         nf1, nf2 = st.columns(2)
         new_fund_title = nf1.text_input(
             "Fund / Claim Period Name",
-            placeholder="e.g. Monthly Claim - Dec 2026",
+            placeholder="e.g. Monthly Claim - Dec 2026 / Project Float",
             key="pc_new_fund_title",
         )
-        new_fund_out = nf2.selectbox(
+        new_fund_type = nf2.selectbox(
+            "Ledger Mode",
+            LEDGER_TYPE_OPTIONS,
+            index=0,
+            key="pc_new_fund_type",
+        )
+
+        nf3, nf4 = st.columns(2)
+        new_fund_out = nf3.selectbox(
             "Outlet",
             VALID_OUTLETS,
             index=0,
             key="pc_new_fund_outlet",
         )
-
-        nf3, nf4 = st.columns(2)
         auto_comp_for_out = get_company_for_outlet(new_fund_out) or VALID_COMPANIES[0]
         comp_def_idx = VALID_COMPANIES.index(auto_comp_for_out) if auto_comp_for_out in VALID_COMPANIES else 0
-        new_fund_comp = nf3.selectbox(
+        new_fund_comp = nf4.selectbox(
             "Paying Entity",
             VALID_COMPANIES,
             index=comp_def_idx,
             key="pc_new_fund_comp",
         )
-        new_fund_period = nf4.text_input(
+
+        nf5, nf6 = st.columns(2)
+        new_fund_period = nf5.text_input(
             "Accounting Period",
             value=now_my().strftime("%b %Y"),
             key="pc_new_fund_period",
         )
-
-        nf5, nf6 = st.columns(2)
-        new_fund_date = nf5.text_input(
+        new_fund_date = nf6.text_input(
             "Period Date (DD.MM.YYYY)",
             value=today_str,
             key="pc_new_fund_date",
         )
-        new_fund_bf = nf6.number_input(
+
+        new_fund_bf = st.number_input(
             "Opening Balance B/F (RM)",
             value=0.0,
             step=50.0,
@@ -4474,6 +4510,7 @@ with tab_petty_cash:
                     new_f_row = {
                         "Fund_ID": next_fid,
                         "Fund_Title": _clean_cell_str(new_fund_title),
+                        "Ledger_Type": new_fund_type,
                         "Company": new_fund_comp,
                         "Outlet": new_fund_out,
                         "Period_Label": _clean_cell_str(new_fund_period) or now_my().strftime("%b %Y"),
@@ -4488,14 +4525,16 @@ with tab_petty_cash:
                     }
                     df_funds_up = pd.concat([df_funds, pd.DataFrame([new_f_row])], ignore_index=True)
                     if save_petty_cash_sheets(df_funds_up, df_entries):
-                        st.success(f"Opened '{new_fund_title}' (B/F: RM {float(new_fund_bf):,.2f}).")
+                        st.success(f"Opened '{new_fund_title}' ({new_fund_type}, B/F: RM {float(new_fund_bf):,.2f}).")
                         st.rerun()
 
     if not df_funds.empty:
         st.markdown('<div class="section-title">Petty Cash & Claim Summary</div>', unsafe_allow_html=True)
         df_funds_sorted = df_funds.sort_values(by="Fund_ID", ascending=False)
         fund_options = {
-            f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']}": int(r["Fund_ID"])
+            f"#{int(r['Fund_ID'])} [{r['Status']}] — {r['Fund_Title']} ({_clean_cell_str(r.get('Ledger_Type')) or 'Monthly Claim'})": int(
+                r["Fund_ID"]
+            )
             for _, r in df_funds_sorted.iterrows()
         }
         selected_fund_lbl = st.selectbox(
@@ -4509,15 +4548,37 @@ with tab_petty_cash:
         is_open = _clean_cell_str(cur_fund.get("Status")).upper() == "OPEN"
         is_pc_test_fund = is_test_company(_clean_cell_str(cur_fund.get("Company")))
 
+        cur_ledger_type, rem_days, is_overdue_month = get_fund_cutoff_info(cur_fund, current_my_now)
+
         st.markdown(
             f'<div class="fund-summary-bar">'
             f'<strong>{_clean_cell_str(cur_fund.get("Company"))}</strong> &middot; '
             f'<strong>{_clean_cell_str(cur_fund.get("Outlet"))}</strong> &middot; '
+            f'Mode: <strong>{cur_ledger_type}</strong> &middot; '
             f'Period: <strong>{_clean_cell_str(cur_fund.get("Period_Label"))}</strong> ({_clean_cell_str(cur_fund.get("Period_Date"))}) &middot; '
             f'Status: <strong>{_clean_cell_str(cur_fund.get("Status"))}</strong>'
             f'</div>',
             unsafe_allow_html=True,
         )
+
+        if is_open:
+            if cur_ledger_type == "Monthly Claim":
+                if is_overdue_month:
+                    st.warning(
+                        f"**Month-End Cut-Off Passed:** This **Monthly Claim** ({_clean_cell_str(cur_fund.get('Period_Label'))}) is past month-end. Close & export your claim pack when ready."
+                    )
+                elif rem_days <= 5:
+                    st.warning(
+                        f"**Month-End Cut-Off Reminder:** **{rem_days} day(s)** remaining before month-end cut-off for **{_clean_cell_str(cur_fund.get('Period_Label'))}**. Submit & close before month-end."
+                    )
+                else:
+                    st.info(
+                        f"**Monthly Claim Cut-Off:** **{rem_days} day(s)** remaining until month-end ({_clean_cell_str(cur_fund.get('Period_Label'))})."
+                    )
+            else:
+                st.caption(
+                    "Long-Term Project Petty Cash — stays active across months with no month-end cut-off lock."
+                )
 
         fund_entries = df_entries[df_entries["Fund_ID"] == sel_fid].copy()
         bf_amt = float(cur_fund.get("BF_Balance_RM") or 0.0)
@@ -4542,12 +4603,25 @@ with tab_petty_cash:
                     step=50.0,
                     key=f"pc_edit_bf_{sel_fid}",
                 )
-                edit_period = ub2.text_input(
+                ltype_idx = (
+                    LEDGER_TYPE_OPTIONS.index(cur_ledger_type)
+                    if cur_ledger_type in LEDGER_TYPE_OPTIONS
+                    else 0
+                )
+                edit_ltype = ub2.selectbox(
+                    "Ledger Mode",
+                    LEDGER_TYPE_OPTIONS,
+                    index=ltype_idx,
+                    key=f"pc_edit_ltype_{sel_fid}",
+                )
+
+                ub3, ub4 = st.columns(2)
+                edit_period = ub3.text_input(
                     "Accounting Period",
                     value=_clean_cell_str(cur_fund.get("Period_Label")),
                     key=f"pc_edit_per_{sel_fid}",
                 )
-                edit_pdate = st.text_input(
+                edit_pdate = ub4.text_input(
                     "Period Date (DD.MM.YYYY)",
                     value=_clean_cell_str(cur_fund.get("Period_Date")),
                     key=f"pc_edit_pdt_{sel_fid}",
@@ -4555,6 +4629,7 @@ with tab_petty_cash:
                 if st.button("Update Period Header", key=f"pc_save_bf_{sel_fid}", use_container_width=True):
                     with st.spinner("Updating period header..."):
                         df_funds.at[f_idx, "BF_Balance_RM"] = float(edit_bf)
+                        df_funds.at[f_idx, "Ledger_Type"] = edit_ltype
                         df_funds.at[f_idx, "Period_Label"] = _clean_cell_str(edit_period)
                         df_funds.at[f_idx, "Period_Date"] = _clean_cell_str(edit_pdate)
                         if save_petty_cash_sheets(df_funds, df_entries):
@@ -4763,10 +4838,11 @@ with tab_petty_cash:
                                 st.rerun()
 
         st.markdown('<div class="section-title">Period Close & Export</div>', unsafe_allow_html=True)
+        default_carry = cur_ledger_type == "Long-Term Project"
         carry_next = st.checkbox(
             f"Carry Closing Balance C/F (RM {closing_bal:,.2f}) forward as next B/F",
-            value=False if bf_amt == 0.0 and tot_in == 0.0 else True,
-            key=f"pc_carry_chk_{sel_fid}",
+            value=default_carry,
+            key=f"pc_carry_chk_{sel_fid}_{cur_ledger_type}",
         )
 
         fin_btn_lbl = (
@@ -4813,6 +4889,7 @@ with tab_petty_cash:
                         next_f_row = {
                             "Fund_ID": next_fid,
                             "Fund_Title": f"{_clean_cell_str(cur_fund.get('Outlet'))} Petty Cash ({now_my().strftime('%d.%m.%Y')})",
+                            "Ledger_Type": cur_ledger_type,
                             "Company": _clean_cell_str(cur_fund.get("Company")),
                             "Outlet": _clean_cell_str(cur_fund.get("Outlet")),
                             "Period_Label": now_my().strftime("%b %Y"),
