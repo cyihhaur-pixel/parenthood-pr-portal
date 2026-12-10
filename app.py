@@ -293,6 +293,50 @@ def gdrive_upload_file(local_path: Path, subfolder: str = ""):
         st.toast(f"Drive sync note ({local_path.name}): {e}")
 
 
+def gdrive_delete_file(local_path_str: str, subfolder: str = ""):
+    clean_str = _clean_cell_str(local_path_str)
+    if not clean_str:
+        return
+    p = Path(clean_str)
+    fname = p.name
+    if p.exists():
+        try:
+            p.unlink()
+        except Exception:
+            pass
+
+    url = get_gdrive_webhook_url()
+    if not url or not fname:
+        return
+    try:
+        payload = json.dumps(
+            {
+                "action": "delete",
+                "filename": fname,
+                "subfolder": subfolder,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw_body = resp.read().decode("utf-8", errors="replace").strip()
+            if raw_body:
+                try:
+                    res = json.loads(raw_body)
+                    if isinstance(res, dict) and res.get("ok") is False:
+                        st.toast(
+                            f"Drive delete warning ({fname}): {res.get('error', 'Not found or unsupported')}"
+                        )
+                except ValueError:
+                    pass
+    except Exception as e:
+        st.toast(f"Drive delete note ({fname}): {e}")
+
+
 def gdrive_download_file(filename: str, dest_path: Path, subfolder: str = "") -> bool:
     url = get_gdrive_webhook_url()
     if not url:
@@ -986,6 +1030,184 @@ def send_batch_prs_via_cpanel_smtp(
             pass
 
     return results
+
+
+def send_cancelled_pr_via_cpanel_smtp(
+    smtp_host: str,
+    smtp_port: int,
+    smtp_user: str,
+    smtp_pass: str,
+    use_ssl: bool,
+    record_dict: dict,
+    routing_map: dict,
+    global_cc: str = "",
+    cancel_reason: str = "",
+    save_to_sent_folder: bool = True,
+) -> tuple[bool, str]:
+    if not smtp_host or not smtp_user or not smtp_pass:
+        return False, "Incomplete cPanel SMTP credentials in sidebar"
+
+    comp = str(record_dict.get("Paying_Company", "")).strip()
+    is_test_batch = is_test_company(comp)
+    route_entry = routing_map.get(comp, {})
+    to_list = [e.strip() for e in str(route_entry.get("to", "")).split(",") if "@" in e]
+    if not to_list:
+        return False, f"No Accounts email configured for '{comp}' (set in Admin & Benchmarks)"
+
+    cc_raw = ", ".join(
+        [c for c in [str(route_entry.get("cc", "")).strip(), global_cc.strip()] if c]
+    )
+    cc_list = [e.strip() for e in cc_raw.split(",") if "@" in e]
+
+    rid = int(record_dict.get("Record_ID") or 0)
+    payee = str(record_dict.get("Payee_Supplier", ""))
+    outlet = str(record_dict.get("Outlet", ""))
+    doc_no = str(record_dict.get("Doc_No", ""))
+    doc_date = str(record_dict.get("Doc_Date", ""))
+    amt = float(record_dict.get("Amount_RM") or 0.0)
+    req_by = str(record_dict.get("Requested_By") or "Chan Yih Haur")
+    reason_clean = _clean_cell_str(cancel_reason) or "Cancelled by requester"
+
+    current_my_dt = now_my()
+    sent_timestamp = current_my_dt.strftime("%d.%m.%Y %H:%M")
+    test_prefix = "[TEST EMAIL — DO NOT PROCESS] " if is_test_batch else ""
+
+    msg = EmailMessage()
+    msg["Subject"] = (
+        f"{test_prefix}[AUTO-GENERATED] [CANCELLED] Payment Requisition #{rid} - {comp} - {payee} ({doc_no}) - RM {amt:,.2f}"
+    )
+    sender_addr = smtp_user.strip()
+    msg["From"] = f"{req_by} <{sender_addr}>" if req_by else sender_addr
+    msg["To"] = ", ".join(to_list)
+    if cc_list:
+        msg["Cc"] = ", ".join(dict.fromkeys(cc_list))
+    msg["Date"] = format_datetime(current_my_dt)
+    msg["Message-ID"] = make_msgid(
+        domain=sender_addr.split("@")[-1] if "@" in sender_addr else "theparenthood.com.my"
+    )
+    msg["Disposition-Notification-To"] = sender_addr
+
+    plain_body = (
+        f"Dear Accounts Team,\n\n"
+        f"Note: This email was generated automatically by the Payment Requisition Portal. "
+        f"If there are any questions, kindly contact me directly, and kindly acknowledge upon receipt.\n\n"
+        f"Please be informed that the following Payment Requisition has been CANCELLED and removed from the active register:\n\n"
+        f"Record ID  : #{rid}\n"
+        f"Company    : {comp}\n"
+        f"Outlet     : {outlet}\n"
+        f"Payee      : {payee}\n"
+        f"Doc No.    : {doc_no} (Dated: {doc_date})\n"
+        f"Amount     : RM {amt:,.2f}\n"
+        f"Reason     : {reason_clean}\n"
+        f"Cancelled  : {sent_timestamp} (MYT) by {req_by}\n\n"
+        f"Kindly disregard or cancel this requisition if already received.\n\n"
+        f"Best regards,\n"
+        f"{req_by}\n"
+    )
+    msg.set_content(plain_body)
+
+    html_body = f"""\
+<html>
+  <body style="font-family: Calibri, Arial, sans-serif; font-size: 14px; color: #222222; line-height: 1.5;">
+    <p>Dear Accounts Team,</p>
+    <p style="background:#F4F6F8; border-left:4px solid #455A64; padding:10px 14px; color:#333333;">
+      <strong>Note:</strong> This email was generated automatically by the Payment Requisition Portal. If there are any questions, kindly contact me directly, and <strong>kindly acknowledge upon receipt.</strong>
+    </p>
+    <div style="background:#FFEBEE; border-left:4px solid #C62828; color:#8E0000; padding:10px 14px; margin-bottom:14px; font-weight:bold;">
+      PAYMENT REQUISITION CANCELLED &mdash; Please do not process payment for the item below.
+    </div>
+    <table style="border-collapse:collapse; font-size:13px; line-height:1.6;">
+      <tr><td style="padding-right:14px; color:#555;">Record ID:</td><td><strong>#{rid}</strong></td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Company:</td><td>{html.escape(comp)}</td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Outlet:</td><td>{html.escape(outlet)}</td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Payee:</td><td><strong>{html.escape(payee)}</strong></td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Doc No.:</td><td>{html.escape(doc_no)} (Dated: {html.escape(doc_date)})</td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Amount:</td><td><strong>RM {amt:,.2f}</strong></td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Reason:</td><td>{html.escape(reason_clean)}</td></tr>
+      <tr><td style="padding-right:14px; color:#555;">Cancelled At:</td><td>{html.escape(sent_timestamp)} (MYT) by {html.escape(req_by)}</td></tr>
+    </table>
+    <p style="margin-top:18px;">Best regards,<br><strong>{html.escape(req_by)}</strong></p>
+  </body>
+</html>
+"""
+    msg.add_alternative(html_body, subtype="html")
+
+    try:
+        server, _ = open_cpanel_smtp_connection(
+            smtp_host, smtp_port, smtp_user, smtp_pass, use_ssl
+        )
+        try:
+            server.send_message(msg)
+        finally:
+            try:
+                server.quit()
+            except Exception:
+                pass
+
+        saved_imap = False
+        if save_to_sent_folder:
+            saved_imap = save_copy_to_cpanel_sent_folder(
+                smtp_host, sender_addr, smtp_pass, bytes(msg), is_urgent=False
+            )
+        imap_tag = " + Saved to Webmail Sent" if saved_imap else ""
+        return True, f"Cancellation sent at {sent_timestamp} (MYT) to {', '.join(to_list)}{imap_tag}"
+    except Exception as send_err:
+        return False, f"SMTP Send Error: {type(send_err).__name__} — {send_err}"
+
+
+def execute_cancel_pr(
+    df_hist: pd.DataFrame,
+    df_items_log: pd.DataFrame,
+    target_rid: int,
+    cancel_reason: str,
+    cpanel_host: str,
+    cpanel_port: int,
+    cpanel_user: str,
+    cpanel_pass: str,
+    cpanel_ssl: bool,
+    cpanel_global_cc: str,
+    save_webmail_sent: bool,
+):
+    matched_rows = df_hist[df_hist["Record_ID"] == target_rid]
+    if matched_rows.empty:
+        return False, f"Record #{target_rid} not found."
+
+    rec_dict = matched_rows.iloc[0].to_dict()
+    routing_map = load_email_routing()
+    email_ok, email_msg = send_cancelled_pr_via_cpanel_smtp(
+        cpanel_host,
+        int(cpanel_port),
+        cpanel_user,
+        cpanel_pass,
+        cpanel_ssl,
+        rec_dict,
+        routing_map,
+        cpanel_global_cc,
+        cancel_reason=cancel_reason,
+        save_to_sent_folder=save_webmail_sent,
+    )
+
+    gdrive_delete_file(str(rec_dict.get("Excel_Form_File", "")), subfolder=OUTPUT_DIR.name)
+    gdrive_delete_file(str(rec_dict.get("Source_File_Path", "")), subfolder=UPLOAD_ARCHIVE_DIR.name)
+    gdrive_delete_file(str(rec_dict.get("Payment_Receipt_File", "")), subfolder=UPLOAD_ARCHIVE_DIR.name)
+
+    df_hist_filtered = df_hist[df_hist["Record_ID"] != target_rid].reset_index(drop=True)
+    df_items_filtered = (
+        df_items_log[df_items_log["Record_ID"] != target_rid].reset_index(drop=True)
+        if not df_items_log.empty and "Record_ID" in df_items_log.columns
+        else df_items_log
+    )
+
+    if "active_batch_ids" in st.session_state:
+        st.session_state["active_batch_ids"] = [
+            x for x in st.session_state["active_batch_ids"] if int(x) != target_rid
+        ]
+
+    saved = save_excel_sheets(df_hist_filtered, df_items_filtered)
+    if not saved:
+        return False, "Failed to update register workbook."
+
+    return True, f"Cancelled #{target_rid} and removed from register & Drive. ({email_msg if email_ok else 'Email warning: ' + email_msg})"
 
 
 def render_document_viewer(file_bytes: bytes, filename: str, height: int = 560):
@@ -3804,7 +4026,7 @@ with tab_log:
     else:
         render_section_header(
             "Requisition Register",
-            "Filter submitted vouchers, record payment receipts, download approval packs, or inspect documents.",
+            "Filter submitted vouchers, record payment receipts, download approval packs, inspect documents, or cancel PRs.",
         )
 
         s_col1, s_col2 = st.columns([4, 1])
@@ -3928,7 +4150,6 @@ with tab_log:
             hide_index=True,
         )
 
-        # Clean Workspace Action Switcher (replaces 6 stacked expanders)
         render_section_header("Voucher Actions & Exports")
         action_mode = st.radio(
             "Select Action",
@@ -3938,6 +4159,7 @@ with tab_log:
                 "Exports & Approval Pack",
                 "Accounts Dispatch",
                 "Consolidate / Re-Issue",
+                "Cancel PR",
             ],
             horizontal=True,
             label_visibility="collapsed",
@@ -4475,6 +4697,56 @@ with tab_log:
                             if save_excel_sheets(df_hist, df_items_tmp):
                                 st.success(f"Issued {len(chosen_regen)} PR voucher(s).")
                                 st.rerun()
+
+        elif action_mode == "Cancel PR":
+            cancel_candidates = df_hist.sort_values(by="Record_ID", ascending=False)
+            if cancel_candidates.empty:
+                st.info("No records available to cancel.")
+            else:
+                st.warning(
+                    "Cancelling a PR removes its row from the register, deletes its local/Drive files, and emails Accounts that the PR is cancelled."
+                )
+                cancel_map = {
+                    f"#{int(r['Record_ID'])} [{r['Status']}] — {r['Paying_Company']} | {r['Payee_Supplier']} ({r['Doc_No']}) — RM {float(r['Amount_RM']):,.2f}": int(
+                        r["Record_ID"]
+                    )
+                    for _, r in cancel_candidates.iterrows()
+                }
+                chosen_cancel_lbl = st.selectbox(
+                    "Select PR to Cancel",
+                    options=list(cancel_map.keys()),
+                    key="tab2_cancel_pr_select",
+                )
+                cancel_reason_val = st.text_input(
+                    "Cancellation Reason (Optional)",
+                    placeholder="e.g. Duplicate submission / Wrong amount / Order cancelled",
+                    key="tab2_cancel_pr_reason",
+                )
+                if st.button(
+                    "Cancel PR & Notify Accounts",
+                    type="primary",
+                    key="tab2_cancel_pr_btn",
+                    use_container_width=True,
+                ):
+                    with st.spinner("Cancelling PR, deleting files, and notifying Accounts..."):
+                        ok_c, msg_c = execute_cancel_pr(
+                            df_hist,
+                            df_items_log,
+                            cancel_map[chosen_cancel_lbl],
+                            cancel_reason_val,
+                            cpanel_host,
+                            int(cpanel_port),
+                            cpanel_user,
+                            cpanel_pass,
+                            cpanel_ssl,
+                            cpanel_global_cc,
+                            save_webmail_sent,
+                        )
+                        if ok_c:
+                            st.success(msg_c)
+                            st.rerun()
+                        else:
+                            st.error(msg_c)
 
 # ================= TAB 3: PETTY CASH & CLAIMS =================
 with tab_petty_cash:
